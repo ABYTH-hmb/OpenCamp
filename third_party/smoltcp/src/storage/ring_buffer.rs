@@ -56,6 +56,20 @@ impl<'a, T: 'a> RingBuffer<'a, T> {
         self.storage.len()
     }
 
+    /// Move the logical contents to the start of a new backing slice.
+    #[cfg(all(feature = "alloc", feature = "socket-udp"))]
+    pub(crate) fn replace_storage(&mut self, mut storage: ManagedSlice<'a, T>)
+    where
+        T: Copy,
+    {
+        assert!(storage.len() >= self.length);
+        let tail = self.length.min(self.capacity() - self.read_at);
+        storage[..tail].copy_from_slice(&self.storage[self.read_at..self.read_at + tail]);
+        storage[tail..self.length].copy_from_slice(&self.storage[..self.length - tail]);
+        self.storage = storage;
+        self.read_at = 0;
+    }
+
     /// Clear the ring buffer, and reset every element.
     pub fn reset(&mut self)
     where

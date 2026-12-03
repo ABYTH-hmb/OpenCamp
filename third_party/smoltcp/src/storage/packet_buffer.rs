@@ -1,3 +1,5 @@
+#[cfg(all(feature = "alloc", feature = "socket-udp"))]
+use alloc::{collections::TryReserveError, vec::Vec};
 use managed::ManagedSlice;
 
 use crate::storage::{Full, RingBuffer};
@@ -237,6 +239,19 @@ impl<'a, H> PacketBuffer<'a, H> {
     /// Return the maximum number of bytes in the payload ring buffer.
     pub fn payload_capacity(&self) -> usize {
         self.payload_ring.capacity()
+    }
+
+    /// Change the backing payload storage and preserve queued bytes and headers.
+    ///
+    /// The caller must ensure the new capacity fits all bytes currently stored,
+    /// including padding.
+    #[cfg(all(feature = "alloc", feature = "socket-udp"))]
+    pub(crate) fn try_resize_payload(&mut self, capacity: usize) -> Result<(), TryReserveError> {
+        let mut storage = Vec::new();
+        storage.try_reserve_exact(capacity)?;
+        storage.resize(capacity, 0);
+        self.payload_ring.replace_storage(storage.into());
+        Ok(())
     }
 
     /// Return the current number of bytes in the payload ring buffer.

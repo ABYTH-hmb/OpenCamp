@@ -65,6 +65,11 @@ const RCV_SHUTDOWN: u8 = 1;
 const SEND_SHUTDOWN: u8 = 2;
 const SHUTDOWN_MASK: u8 = RCV_SHUTDOWN | SEND_SHUTDOWN;
 
+// Bound allocations per socket. The defaults match the reference Linux host's
+// rmem_max and minimum effective SO_RCVBUF for nonnegative requests.
+const UDP_RCVBUF_MAX_REQUEST: usize = 212_992;
+const UDP_RCVBUF_MIN_EFFECTIVE: usize = 2_304;
+
 /// Buffered state for MSG_MORE corking: captures the target endpoint
 /// and source address at the first MSG_MORE call so the merged datagram
 /// is always delivered to the correct peer regardless of subsequent
@@ -367,7 +372,7 @@ impl Configurable for UdpSocket {
                 **size = UDP_TX_BUF_LEN;
             }
             O::ReceiveBuffer(size) => {
-                **size = UDP_RX_BUF_LEN;
+                **size = self.with_smol_socket(|socket| socket.payload_recv_limit());
             }
             O::Ipv4MulticastInterface(interface) => {
                 **interface = self.multicast.lock().output;
@@ -389,6 +394,14 @@ impl Configurable for UdpSocket {
         if let O::IpTos(tos) = option {
             self.general.set_ip_tos(*tos);
             self.sync_tracked_egress_ip_tos();
+            return Ok(true);
+        }
+
+        if let O::ReceiveBuffer(requested) = option {
+            let effective =
+                (2 * (*requested).min(UDP_RCVBUF_MAX_REQUEST)).max(UDP_RCVBUF_MIN_EFFECTIVE);
+            self.with_smol_socket(|socket| socket.try_set_payload_recv_limit(effective))
+                .map_err(|_| NetError::NoMemory)?;
             return Ok(true);
         }
 
@@ -677,7 +690,7 @@ impl SocketOps for UdpSocket {
         };
 
         request_poll();
-        self.with_smol_socket(|socket| {
+        let mut receive = |socket: &mut smol::Socket| {
             if !socket.can_recv() {
                 // Linux dequeues datagrams before considering SHUT_RD. Its
                 // empty-queue EOF path is reached only by blocking receives;
@@ -762,6 +775,11 @@ impl SocketOps for UdpSocket {
                     }
                 }
             }
+        };
+        self.with_smol_socket(|socket| {
+            let result = receive(socket);
+            socket.reclaim_recv_payload_storage();
+            result
         })
     }
 
@@ -1003,31 +1021,31 @@ mod tests {
             }
         }
 
-        fn drain(&self, receiver: &UdpSocket) -> Vec<u32> {
-            let mut received = Vec::new();
-            loop {
-                let mut packet = [0; DATAGRAM_LEN];
-                let mut from = SocketAddrEx::Ip("0.0.0.0:0".parse().unwrap());
-                let mut options = RecvOptions {
-                    from: Some(&mut from),
-                    flags: RecvFlags::DONTWAIT,
-                    no_source: None,
-                    cmsg: None,
-                    truncated: None,
-                };
-                match receiver.try_recv(&mut packet[..], &mut options) {
-                    Ok(len) => {
-                        assert_eq!(len, DATAGRAM_LEN);
-                        assert_eq!(from.into_ip().unwrap(), SocketAddr::from(self.source));
-                        let sequence = u32::from_be_bytes(packet[..4].try_into().unwrap());
-                        assert_eq!(packet, datagram(sequence), "sequence {sequence}");
-                        assert!(received.last().is_none_or(|previous| *previous < sequence));
-                        received.push(sequence);
-                    }
-                    Err(NetError::WouldBlock) => return received,
-                    Err(error) => panic!("UDP receive failed: {error}"),
+        fn receive(&self, receiver: &UdpSocket) -> Option<u32> {
+            let mut packet = [0; DATAGRAM_LEN];
+            let mut from = SocketAddrEx::Ip("0.0.0.0:0".parse().unwrap());
+            let mut options = RecvOptions {
+                from: Some(&mut from),
+                flags: RecvFlags::DONTWAIT,
+                no_source: None,
+                cmsg: None,
+                truncated: None,
+            };
+            match receiver.try_recv(&mut packet[..], &mut options) {
+                Ok(len) => {
+                    assert_eq!(len, DATAGRAM_LEN);
+                    assert_eq!(from.into_ip().unwrap(), SocketAddr::from(self.source));
+                    let sequence = u32::from_be_bytes(packet[..4].try_into().unwrap());
+                    assert_eq!(packet, datagram(sequence), "sequence {sequence}");
+                    Some(sequence)
                 }
+                Err(NetError::WouldBlock) => None,
+                Err(error) => panic!("UDP receive failed: {error}"),
             }
+        }
+
+        fn drain(&self, receiver: &UdpSocket) -> Vec<u32> {
+            core::iter::from_fn(|| self.receive(receiver)).collect()
         }
     }
 
@@ -1103,5 +1121,33 @@ mod tests {
         assert_eq!(shrunk_capacity, 2 * SMALL);
         assert_eq!(retained, first_large);
         assert_eq!(refilled, first_small);
+        assert_eq!(
+            large.with_smol_socket(|socket| socket.payload_recv_capacity()),
+            2 * SMALL
+        );
+    }
+
+    #[test]
+    fn udp_receive_capacity_growth_preserves_a_wrapped_queue() {
+        const PORT: u16 = 49203;
+        let mut link = InMemoryUdp::new();
+        let receiver = link.receiver(PORT);
+        assert_eq!(set_capacity(&receiver, SMALL), 2 * SMALL);
+        for sequence in 0..12 {
+            link.send(sequence, &[PORT]);
+        }
+        for sequence in 0..8 {
+            assert_eq!(link.receive(&receiver), Some(sequence));
+        }
+        // Write over the end of the 16-packet ring with live data in both
+        // segments, then grow it and fill past the old capacity.
+        for sequence in 12..20 {
+            link.send(sequence, &[PORT]);
+        }
+        assert_eq!(set_capacity(&receiver, LARGE), 2 * LARGE);
+        for sequence in 20..32 {
+            link.send(sequence, &[PORT]);
+        }
+        assert_eq!(link.drain(&receiver), (8..32).collect::<Vec<_>>());
     }
 }

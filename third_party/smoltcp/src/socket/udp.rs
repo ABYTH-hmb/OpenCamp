@@ -1,3 +1,5 @@
+#[cfg(feature = "alloc")]
+use alloc::collections::TryReserveError;
 use core::cmp::min;
 #[cfg(feature = "async")]
 use core::task::Waker;
@@ -120,6 +122,8 @@ impl std::error::Error for RecvError {}
 pub struct Socket<'a> {
     endpoint: IpListenEndpoint,
     rx_buffer: PacketBuffer<'a>,
+    #[cfg(feature = "alloc")]
+    rx_payload_limit: usize,
     tx_buffer: PacketBuffer<'a>,
     /// The time-to-live (IPv4) or hop limit (IPv6) value used in outgoing packets.
     hop_limit: Option<u8>,
@@ -138,6 +142,8 @@ impl<'a> Socket<'a> {
     pub fn new(rx_buffer: PacketBuffer<'a>, tx_buffer: PacketBuffer<'a>) -> Socket<'a> {
         Socket {
             endpoint: IpListenEndpoint::default(),
+            #[cfg(feature = "alloc")]
+            rx_payload_limit: rx_buffer.payload_capacity(),
             rx_buffer,
             tx_buffer,
             hop_limit: None,
@@ -328,6 +334,41 @@ impl<'a> Socket<'a> {
     #[inline]
     pub fn payload_recv_capacity(&self) -> usize {
         self.rx_buffer.payload_capacity()
+    }
+
+    /// Return the configured receive payload budget in bytes.
+    ///
+    /// The underlying allocation may remain larger while draining a queue
+    /// admitted under a previous limit.
+    #[cfg(feature = "alloc")]
+    pub fn payload_recv_limit(&self) -> usize {
+        self.rx_payload_limit
+    }
+
+    /// Set the receive payload budget without discarding queued datagrams.
+    ///
+    /// Growth allocates before publishing the new limit. Shrinking a nonempty
+    /// queue changes admission immediately and leaves the allocation in place.
+    /// The caller may reclaim that storage after consuming the final packet.
+    #[cfg(feature = "alloc")]
+    pub fn try_set_payload_recv_limit(&mut self, limit: usize) -> Result<(), TryReserveError> {
+        let allocated = self.rx_buffer.payload_capacity();
+        if limit > allocated || (limit < allocated && self.rx_buffer.is_empty()) {
+            self.rx_buffer.try_resize_payload(limit)?;
+        }
+        self.rx_payload_limit = limit;
+        Ok(())
+    }
+
+    /// Release excess receive storage once the queue is empty.
+    ///
+    /// If allocation fails, keep the backing storage and the smaller admission
+    /// limit. The caller may retry after a subsequent receive.
+    #[cfg(feature = "alloc")]
+    pub fn reclaim_recv_payload_storage(&mut self) {
+        if self.rx_buffer.is_empty() && self.rx_payload_limit < self.rx_buffer.payload_capacity() {
+            let _ = self.rx_buffer.try_resize_payload(self.rx_payload_limit);
+        }
     }
 
     /// Return the maximum number of bytes inside the transmit buffer.
@@ -550,6 +591,16 @@ impl<'a> Socket<'a> {
         debug_assert!(self.accepts(cx, ip_repr, repr));
 
         let size = payload.len();
+        #[cfg(feature = "alloc")]
+        if self.rx_payload_limit < self.rx_buffer.payload_capacity()
+            && self.recv_queue().saturating_add(size) > self.rx_payload_limit
+        {
+            net_trace!(
+                "udp:{}: receive budget exceeded, dropped incoming packet",
+                self.endpoint
+            );
+            return;
+        }
 
         let remote_endpoint = IpEndpoint {
             addr: ip_repr.src_addr(),
