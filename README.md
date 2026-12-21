@@ -1,175 +1,85 @@
-<h1 align="center">TGOSKits</h1>
+# OpenCamp 实板开发与验收
 
-<p align="center">An integrated Rust workspace for operating system and virtualization development</p>
+> 在 ROCK 4D / RK3576 上支持 ROS 2 Humble 后台服务，并让 YOLO 的网球识别结果驱动小车。
 
-<div align="center">
+| 项目 | 内容 |
+| --- | --- |
+| 开发者 | [ABYTH-hmb](https://github.com/ABYTH-hmb) |
+| 目标平台 | ROCK 4D / RK3576，StarryOS |
+| 第二阶段任务一 | TCP `SO_LINGER` 与 ROS 2 后台服务启停 |
+| 第二阶段任务二 | UVC 网球识别、ROS 2 控制和 ESP32-C3 双轮跟车 |
+| 第一阶段 | [ChenlongOS 的 UDP 接收缓冲区](docs/task1/README.md) |
 
-[![Build & Test](https://github.com/rcore-os/tgoskits/actions/workflows/ci.yml/badge.svg)](https://github.com/rcore-os/tgoskits/actions/workflows/ci.yml)
-[![Nightly Benchmarks](https://img.shields.io/badge/nightly-benchmarks-blueviolet.svg)](https://rcore-os.cn/tgoskits/benchmark/)
-[![Rust](https://img.shields.io/badge/edition-2024-orange.svg)](https://www.rust-lang.org/)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](./LICENSE)
+任务一补齐 StarryOS 的 TCP 套接字选项和关闭行为，验收版本继续解决后台服务停止时的监听队列和尾段响应问题。任务二把相机采集、YOLO 推理、ROS 2 速度控制和实车底盘连起来，并在 ESP32 固件中加入独立的速度超时停车保护。
 
-</div>
+## 提交材料
 
-English | [中文](README_CN.md)
+| 任务 | 源代码与测试 | 文档与证据 |
+| --- | --- | --- |
+| 一　TCP `SO_LINGER` | [可重放补丁、内核源码和回归测试](coursework/rock4d/01-tcp-so-linger/README.md) | [实验报告（含截图）](coursework/rock4d/01-tcp-so-linger/docs/实验报告.docx)、[QEMU 和构建日志](coursework/rock4d/01-tcp-so-linger/results/) |
+| 二　YOLO 实车跟随 | [24 个应用、固件补丁及测试文件](benchmarks/starry/rock-4d-ros2-follow/README.md)、[架空测试源码](coursework/rock4d/02-yolo-follow/tests/) | [验收材料入口](coursework/rock4d/02-yolo-follow/README.md)、[同轮日志](coursework/rock4d/02-yolo-follow/evidence/run-logs.zip)、[35 秒实车视频](coursework/rock4d/02-yolo-follow/evidence/tennis-follow-demo.mp4) |
+| 二　汇报与答辩 | [实板步骤与话题定义](coursework/rock4d/02-yolo-follow/docs/验收说明.md) | [汇报稿](coursework/rock4d/02-yolo-follow/docs/汇报稿.docx)、[18 页 PPT](coursework/rock4d/02-yolo-follow/docs/汇报演示.pptx)、[答辩逐字稿](coursework/rock4d/02-yolo-follow/docs/答辩逐字稿.docx) |
 
-## 0. 第一阶段任务一
+## 基础版本
 
-第一阶段在 `MF-B/tgoskits` 的 `ee5248cdf` 基线上修复 ChenlongOS 的普通 IPv4 UDP 套接字，使 `SO_RCVBUF` 能独立调整接收容量。代码和回归测试见[修复提交 `16e3f10ed`](https://github.com/ABYTH-hmb/OpenCamp/commit/16e3f10ede764c9857d4d634d09c260f0197cd8a)。提交材料包含[带截图的实验报告](docs/task1/任务一——UDP接收缓冲区按套接字生效实验报告.docx)和[可应用到基线的补丁](docs/task1/task1-udp-rcvbuf.patch)。
+| 范围 | 仓库与基线 | 版本 |
+| --- | --- | --- |
+| 两项第二阶段任务 | [MF-B/tgoskits 的 RK3576 基线](https://github.com/MF-B/tgoskits/commit/62ecd851684228c990bfbb2d05ba9d8dbf5b7cb7) | `rk3576/integration`，`62ecd8516` |
+| 任务一独立修复 | TCP 选项及连接关闭语义，关联 [Issue #17](https://github.com/MF-B/tgoskits/issues/17) | `6b26e834b`，[上游 PR #41](https://github.com/MF-B/tgoskits/pull/41) |
+| 任务一完整实板版 | 在独立修复上补 ROS 2 停止路径 | `6b2712f82`，[本仓库 Git bundle](coursework/rock4d/01-tcp-so-linger/source/tcp-so-linger-rk3576.bundle) |
+| 任务二应用 | [个人跟车提交](https://github.com/ABYTH-hmb/tgoskits/commit/0926f5dd17157f7de2c77e092a4a11bd93f61a91) | `0926f5dd1`，[个人验收 Issue #49](https://github.com/MF-B/tgoskits/issues/49) |
+| 任务二固件 | [课程 ESP32 底盘协议](https://github.com/chenlongos/esp32_base_control/blob/af71268c708b4554951579f20078ed1a637397d3/PROTOCOL.md) | `af71268c` 加本项目的 [看门狗补丁](benchmarks/starry/rock-4d-ros2-follow/firmware/esp32-follow-watchdog.patch) |
 
-### 0.1 复现命令
+OpenCamp 的默认内核树保留第一阶段的开发基线。RK3576 的 TCP 变更在 [任务一目录](coursework/rock4d/01-tcp-so-linger/) 按原始基线归档，复现时在指定基线上应用补丁。任务二的双 USB Host 测试内核、课程卡 RKNN 模型及运行库是板端依赖。
 
-在 Linux 宿主机安装 Python 3 和 Rustup 后，从仓库根目录运行回环对照脚本。仓库的 `rust-toolchain.toml` 固定了 `nightly-2026-11-13`。
+## 完成情况与关键结果
 
-```bash
-git clone https://github.com/ABYTH-hmb/OpenCamp.git
-cd OpenCamp
-python3 scripts/task1_udp_rcvbuf_linux.py
-```
+| 验证范围 | 已记录结果 |
+| --- | --- |
+| 任务一完整实板版 | ROCK 4D 实测 `SO_LINGER` 读回、普通 FIN 和零等待 RST。随包 ARM64 Humble 环境中的 ROS 2 后台服务完成两轮启动、节点查询、停止及重启。AArch64 StarryOS QEMU 也有两轮通过记录 |
+| 任务一独立 PR 版 | QEMU 下 TCP 探针通过，后台服务能启动并查询节点。该版本仿真停止超时，完整实板结果对应上一行的完整版本 |
+| 任务二回放 | 球居左和居右分别输出 `+0.24`、`−0.24 rad/s`。末条非零指令到丢球零速约 99.41 ms，停发检测的回放约 400.06 ms 发零速 |
+| 任务二实车 | UVC 首帧为 1280×720。同轮日志覆盖 305.16 秒，2,343 帧检测消息中有 1,514 帧检出球，底盘确认 506 条非零指令 |
+| 任务二停车 | 实车丢球时，末条非零回执至零速回执间隔 134.69 ms。架空杀掉控制进程后，约 219.2 ms 首次查到驱动解除 |
 
-提交 `dd3e4540e` 包含回归测试和原接收实现。用独立工作树复现两档都读回 64 KiB，预期该项测试的容量断言失败。
+## 增量贡献
 
-```bash
-git worktree add --detach ../OpenCamp-task1-before dd3e4540ecf61470e328988f9f02d3db4a1049fc
-(cd ../OpenCamp-task1-before && cargo test --locked -p ax-net --features host-test --lib udp_receive_capacity -- --nocapture)
-```
+| 模块 | 实现与测试 |
+| --- | --- |
+| StarryOS / ax-net | 解析和读回 `struct linger`，监听连接继承选项，区分普通关闭、零等待和限时等待。回归覆盖未读数据和复位错误、发送背压、并发最终关闭 |
+| ROS 2 停止路径 | 完整验收版处理已就绪连接和写半关闭的收尾，使 XML-RPC 请求能在关闭阶段返回。板端 C 探针和两轮 ROS 2 启停脚本见 [任务一板端测试](coursework/rock4d/01-tcp-so-linger/board/ros2-linger/) |
+| 视觉与速度控制 | 按需取 UVC 帧，在板载 NPU 推理，将球框和采集时间发到 `/follow/detections`。控制节点在 `/follow/cmd_vel` 发布带时间戳的 `TwistStamped`，并换算左右轮速度 |
+| 底盘通信与保护 | 从复合 USB 设备中选择 CDC 串口端点，查询看门狗能力后发送双轮目标。相机断流由主板发零速，速度命令失联由 ESP32 的 400 ms 独立计时器解除驱动 |
+| 复现与取证 | 构建脚本、启动器、单元测试、跨进程回放、架空测试及同轮日志随任务目录提供 |
 
-在当前仓库根目录先执行两项 UDP 回归，再执行完整的 `ax-net` 宿主单测。
+## 构建与复现
 
-```bash
-cargo test --locked -p ax-net --features host-test --lib udp_receive_capacity -- --nocapture
-cargo test --locked -p ax-net --features host-test --lib
-```
+### 任务一
 
-### 0.2 测试结果
+按 [任务一复现说明](coursework/rock4d/01-tcp-so-linger/README.md) 从指定的 RK3576 基线导入补丁。只复现 PR #41 时应用补丁 01。重现实板两轮验收版本时继续应用补丁 02。内核构建使用 `cargo xtask starry build --preset rock-4d`。
 
-Linux 对照使用 `6.8.0-149-generic` 的回环接口。ChenlongOS 使用 `ax-net` 的宿主内存网卡。每档发送同一批 192 个带序号的 UDP 报文，每个报文的有效载荷为 1,024 字节。接收端均在发送结束后才开始读取。
+### 任务二
 
-| 环境 | 请求值 | 读回值 | 实收报文 | 实收有效载荷 |
-| --- | ---: | ---: | ---: | ---: |
-| Linux 回环 | 8 KiB | 16 KiB | 8 | 8,192 B |
-| Linux 回环 | 128 KiB | 256 KiB | 114 | 116,736 B |
-| ChenlongOS 修改前 | 8 KiB | 64 KiB | 64 | 65,536 B |
-| ChenlongOS 修改前 | 128 KiB | 64 KiB | 64 | 65,536 B |
-| ChenlongOS 修改后 | 8 KiB | 16 KiB | 16 | 16,384 B |
-| ChenlongOS 修改后 | 128 KiB | 256 KiB | 192 | 196,608 B |
-
-修复后，把小档请求临时改为 16 KiB 时，小档读回 32 KiB，大档仍读回 256 KiB。把已排队 192 个报文的大档缩至 16 KiB 后，新报文在队列超限时被丢弃，192 个旧报文的顺序和内容完整保留。读空后重发同一批报文，实收 16 个。Linux 对照缩容时保留 114 个旧报文，读空重发后实收 8 个。Linux 的接收限额还计入内核报文开销，因此实收数量与 `ax-net` 的载荷计数不同。
-
-两项 UDP 回归均通过。完整宿主单测结果为 **171 通过、0 失败、0 忽略**。本次运行验证覆盖 Linux 回环和 `ax-net` 宿主接收路径。额外的 Clippy 检查中，8 个裸机目标与功能组合通过，宿主测试配置在基线已有的 `router.rs:2583` 报出 `collapsible_if`。
-
-### 0.3 实现说明
-
-原先 `GeneralOptions::set_option_inner` 对 `ReceiveBuffer` 返回成功，接收路径仍使用 `UdpSocket::new` 创建的 64 KiB `PacketBuffer`，读回的是同一常量。修复后，`UdpSocket::set_option_inner` 在通用分支之前处理 `ReceiveBuffer`，将非负请求截到 212,992 字节后翻倍，生效值最低为 2,304 字节，最高为 425,984 字节。`get_option_inner` 从对应 smoltcp 套接字读取生效值。[选项入口](net/ax-net/src/udp.rs)
-
-每个 smoltcp UDP 套接字独立维护 `rx_payload_limit`，默认接收容量为 65,536 字节，并保留 256 个元数据槽。调容与收包共用原有的套接字集合锁。扩容先分配并按队列顺序迁移载荷，分配失败时返回 `NoMemory`。缩容立即应用较小的入队上限，保留已经排队的载荷和元数据，队列读空后再尝试缩减实际分配。[入队与调容](third_party/smoltcp/src/socket/udp.rs)
-
-依赖为 `smoltcp 0.13.1`，以 `MF-B/smoltcp` 的 `d02258d63bfc2a13da22d2bc3a6bc0d8de19ffb0` 为原始来源。源码随仓库保存在 `third_party/smoltcp`，通过 `Cargo.toml` 的本地路径补丁和 `Cargo.lock` 使宿主测试可复现。[固定来源](https://github.com/MF-B/smoltcp/commit/d02258d63bfc2a13da22d2bc3a6bc0d8de19ffb0)
-
-## 1. Introduction
-
-TGOSKits is an integrated repository for operating system and virtualization development. It brings together ArceOS, StarryOS, Axvisor, shared components, platform crates, and driver infrastructure in one workspace. A unified `cargo xtask` entry point is used for build, run, debug, and test workflows, making the repository suitable for component development, cross-system integration, and system-level validation.
-
-Project site: [https://rcore-os.cn/tgoskits/](https://rcore-os.cn/tgoskits/). To understand the project scope and system relationships, start from the [TGOSKits documentation](https://rcore-os.cn/tgoskits/docs/introduction).
-
-## 2. Repository
-
-TGOSKits brings multiple standalone subprojects into the root repository through Git Subtree and provides unified entry points for building, running, testing, and documentation. The main directories are:
-
-```text
-tgoskits/
-├── apps/                      # ArceOS and StarryOS application packages
-├── benchmarks/                # benchmark suites and reports
-├── bootloader/                # UEFI and platform bootloaders
-├── components/                # reusable component crates
-├── container/                 # CI and development container images
-├── drivers/                   # reusable drivers and driver subsystems
-├── fs/                        # filesystem crates
-├── memory/                    # memory-management crates
-├── net/                       # networking crates
-├── os/
-│   ├── arceos/                # ArceOS modular kernel
-│   ├── StarryOS/              # StarryOS Linux-compatible OS
-│   └── axvisor/               # Axvisor Type-I Hypervisor
-├── platforms/                 # platform and board support crates
-├── nixos-tests/               # NixOS integration tests
-├── test-suit/                 # system-level test cases
-├── tools/                     # repository and development tools
-├── virtualization/            # virtualization support crates
-├── xtask/                     # unified root command entry
-├── scripts/                   # repository maintenance, test, and sync scripts
-└── docs/                      # Docusaurus documentation site
-```
-
-For subtree synchronization, component layering, and development conventions, see [repository structure and collaboration](https://rcore-os.cn/tgoskits/docs/contributing/repo) and the [architecture overview](https://rcore-os.cn/tgoskits/docs/architecture/overview).
-
-## 3. Quick Experience
-
-### 3.1 Environment Setup
-
-For a first run, the recommended path is to use the project container image. It already includes the Rust toolchain, QEMU, and common cross-compilation dependencies, matching the CI environment:
+在有 ROS 2 Humble 的 Linux 环境里运行策略、协议测试和跨进程回放。
 
 ```bash
-git clone https://github.com/rcore-os/tgoskits.git
-cd tgoskits
-
-docker pull ghcr.io/rcore-os/tgoskits-container:latest
-docker run -it --rm \
-  -v "$(pwd)":/workspace \
-  -w /workspace \
-  ghcr.io/rcore-os/tgoskits-container:latest
+source /opt/ros/humble/setup.bash
+cd benchmarks/starry/rock-4d-ros2-follow
+python3 -m unittest -v
+python3 verify_replay.py "evidence/replay-$(date +%s)"
 ```
 
-If you do not use the container, prepare at least Rust, basic build tools, and common QEMU packages. The recommended QEMU version is 11.1.1, matching the container and CI environment; distribution packages are usually enough for quick trials, but switch to the container if a target is missing or behavior differs:
+实车接法、编译 ARM64 UVC 工具、底盘能力预检和启动命令见 [跟车程序说明](benchmarks/starry/rock-4d-ros2-follow/README.md) 和 [实板验收说明](coursework/rock4d/02-yolo-follow/docs/验收说明.md)。
 
-```bash
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-sudo apt update
-sudo apt install -y cmake make ninja-build pkg-config e2fsprogs fakeroot
-sudo apt install -y qemu-system-arm qemu-system-riscv64 qemu-system-x86
-cargo install cargo-binutils
-```
+## 待补验证
 
-See [quick start overview](https://rcore-os.cn/tgoskits/docs/quickstart/overview) and [CI and container images](https://rcore-os.cn/tgoskits/docs/build/ci) for the full environment guide.
+- 任务一独立 PR 版仍需补齐同版本的后台服务停止和实板完整验收。
+- 任务二仍需记录运动中主动中断相机或控制 USB 后的实车行为，并核对持续为 0 的轮速反馈。现有录像和日志来自同一轮，视频缺少逐帧同步标记。
+- 任务二的 305.16 秒记录来自最终打包前的同一套控制逻辑。最终提交包的启动入口已做服务器检查和回放，仍需用该包在板端复跑。
 
-### 3.2 QEMU Verification
+## 其他入口
 
-First confirm that common QEMU commands are available, preferably matching QEMU 11.1.1 from the container and CI environment:
-
-```bash
-qemu-system-riscv64 --version
-qemu-system-aarch64 --version
-qemu-system-x86_64 --version
-qemu-system-loongarch64 --version
-```
-
-Then use the unified `cargo xtask` entry point to run the three system paths:
-
-```bash
-# ArceOS: run the default Hello World
-cargo xtask arceos qemu --arch aarch64
-
-# StarryOS: prepare rootfs before the first run
-cargo xtask starry rootfs --arch aarch64
-cargo xtask starry qemu --arch aarch64
-
-# Axvisor: run a Hypervisor QEMU scenario
-cargo xtask axvisor qemu --arch aarch64
-```
-
-If you only want the shortest path to a successful run, start with the default ArceOS Hello World app. Pass `--package arceos-shell` when you specifically need the interactive Shell. For more systems, architecture combinations, and QEMU options, see the [quick start overview](https://rcore-os.cn/tgoskits/docs/quickstart/overview) and the [command reference](https://rcore-os.cn/tgoskits/docs/build/commands).
-
-## 4. Contributing
-
-Contributions through issues and pull requests should follow these rules:
-
-1. Claim an issue in the approved quarterly plan and select its owner in `Assignees`.
-2. Develop from `dev` and link each PR to one implementation issue. PRs without a linked issue will not be processed.
-3. Include "current problem", "proposed changes", and "validation" in the PR body. The current problem may quote relevant issue content.
-4. Run the checks needed for the change and record actual results and any unverified scope in the PR.
-
-See the [contribution guide](./docs/community/contributing.md) for quarterly planning, issue decomposition, validation commands, and stable release requirements.
-
-## 5. License
-
-TGOSKits as a whole is licensed under [Apache-2.0](./LICENSE). Some subtree components may include their own license files; if there is any difference, use the license file in the component directory as the source of truth.
+- [第一阶段 UDP 任务的原始复现说明](docs/task1/README.md)
+- [TGOSKits 中文项目说明](README_CN.md)
+- [仓库源码许可证](LICENSE)
+- [README 结构参考](https://github.com/rcore-os/tgoskits-aios-CSCC2026/blob/main/README.md)

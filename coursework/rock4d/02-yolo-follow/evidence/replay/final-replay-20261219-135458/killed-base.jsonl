@@ -1,0 +1,2 @@
+{"event": "base_mock", "time_ns": 1797659701596471833, "command_ns": 1797659701595823498, "linear_x": 0.1, "angular_z": 0.0, "applied_ns": 1797659701596466830, "reason": "command", "stop_ms": null}
+{"event": "base_mock", "time_ns": 1797659702148771179, "command_ns": 1797659701595823498, "linear_x": 0.0, "angular_z": 0.0, "applied_ns": 1797659702148754588, "reason": "command_timeout", "stop_ms": 552.287758}

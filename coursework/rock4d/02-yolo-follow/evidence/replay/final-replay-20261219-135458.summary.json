@@ -1,0 +1,9 @@
+{
+  "result": "PASS",
+  "ros_domain_id": 166,
+  "left_angular_z": 0.24,
+  "right_angular_z": -0.24,
+  "target_lost_stop_ms": 99.413153,
+  "stream_timeout_stop_ms": 400.063391,
+  "base_watchdog_stop_ms": 552.287758
+}

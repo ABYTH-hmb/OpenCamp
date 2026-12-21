@@ -1,0 +1,7 @@
+{"event": "detection", "time_ns": 1797659699672178893, "captured_ns": 1797659699671854282, "target": {"center_x": 0.38, "width": 0.13, "confidence": 0.91}}
+{"event": "detection", "time_ns": 1797659699772216139, "captured_ns": 1797659699771794359, "target": {"center_x": 0.38, "width": 0.13, "confidence": 0.91}}
+{"event": "detection", "time_ns": 1797659699872262593, "captured_ns": 1797659699871791517, "target": {"center_x": 0.62, "width": 0.13, "confidence": 0.9}}
+{"event": "detection", "time_ns": 1797659699972376762, "captured_ns": 1797659699971846197, "target": {"center_x": 0.62, "width": 0.13, "confidence": 0.9}}
+{"event": "detection", "time_ns": 1797659700072166644, "captured_ns": 1797659700071834004, "target": null}
+{"event": "detection", "time_ns": 1797659700222178186, "captured_ns": 1797659700221837970, "target": {"center_x": 0.5, "width": 0.13, "confidence": 0.91}}
+{"event": "detection", "time_ns": 1797659700322105343, "captured_ns": 1797659700321767472, "target": {"center_x": 0.5, "width": 0.13, "confidence": 0.91}}

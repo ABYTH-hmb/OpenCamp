@@ -1,0 +1,9 @@
+{"event": "bench_watchdog_single", "monotonic_ns": 921472345198, "last_speed_ns": 921009883328, "motor_percent": [-10, 0], "last_running_ms": 406.8, "first_ready_ms": 443.6, "watchdog_trips_before": 0, "watchdog_trips_after": 1, "final_rpm": [0, 0], "encoder_delta": [0, 0]}
+{"event": "bench_watchdog_single", "monotonic_ns": 965114045992, "last_speed_ns": 964690561079, "motor_percent": [0, -10], "last_running_ms": 374.4, "first_ready_ms": 413.3, "watchdog_trips_before": 1, "watchdog_trips_after": 2, "final_rpm": [0, 0], "encoder_delta": [0, 0]}
+{"event": "detection", "time_ns": 1069319098798, "captured_ns": 1069315149159, "target": {"center_x": 0.5, "width": 0.13, "confidence": 0.95}}
+{"event": "process_exit_speed", "monotonic_ns": 1069338995862, "detected_ns": 1069315149159, "command_ns": 1069323598842, "motor_percent": [-10, 0], "last_speed_ns": 1069335488999}
+{"event": "detection", "time_ns": 1069453394863, "captured_ns": 1069452804700, "target": {"center_x": 0.5, "width": 0.13, "confidence": 0.95}}
+{"event": "ros2_controller_killed", "monotonic_ns": 1069535676972, "killed_ns": 1069531360098}
+{"event": "wheel_process_exit_stop", "monotonic_ns": 1069755395589, "last_speed_ns": 1069335488999, "watchdog_observed_ms": 415.1, "watchdog_after_exit_ms": 219.2, "power_isolated": false, "status_only": true, "rpm": [0, 0], "encoder": [0, 0], "watchdog_trips": 3}
+{"event": "command", "time_ns": 1069332140042, "captured_ns": 1069315149159, "command_ns": 1069323598842, "linear_x": 0.1, "angular_z": 0.0, "reason": "tracking", "stop_ms": null}
+{"event": "command", "time_ns": 1069456025787, "captured_ns": 1069452804700, "command_ns": 1069455404727, "linear_x": 0.1, "angular_z": 0.0, "reason": "tracking", "stop_ms": null}

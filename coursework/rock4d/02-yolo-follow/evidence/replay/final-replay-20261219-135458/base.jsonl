@@ -1,0 +1,8 @@
+{"event": "base_mock", "time_ns": 1797659699673742160, "command_ns": 1797659699672874376, "linear_x": 0.08800000000000001, "angular_z": 0.24, "applied_ns": 1797659699673736386, "reason": "command", "stop_ms": null}
+{"event": "base_mock", "time_ns": 1797659699774163248, "command_ns": 1797659699772947735, "linear_x": 0.08800000000000001, "angular_z": 0.24, "applied_ns": 1797659699774153715, "reason": "command", "stop_ms": null}
+{"event": "base_mock", "time_ns": 1797659699874352730, "command_ns": 1797659699873140145, "linear_x": 0.08800000000000001, "angular_z": -0.24, "applied_ns": 1797659699874343757, "reason": "command", "stop_ms": null}
+{"event": "base_mock", "time_ns": 1797659699974501878, "command_ns": 1797659699973359731, "linear_x": 0.08800000000000001, "angular_z": -0.24, "applied_ns": 1797659699974492392, "reason": "command", "stop_ms": null}
+{"event": "base_mock", "time_ns": 1797659700073869294, "command_ns": 1797659700072772884, "linear_x": 0.0, "angular_z": 0.0, "applied_ns": 1797659700073855070, "reason": "command_stop", "stop_ms": 99.362678}
+{"event": "base_mock", "time_ns": 1797659700223770974, "command_ns": 1797659700222887700, "linear_x": 0.1, "angular_z": 0.0, "applied_ns": 1797659700223763173, "reason": "command", "stop_ms": null}
+{"event": "base_mock", "time_ns": 1797659700323615203, "command_ns": 1797659700322829781, "linear_x": 0.1, "angular_z": 0.0, "applied_ns": 1797659700323609330, "reason": "command", "stop_ms": null}
+{"event": "base_mock", "time_ns": 1797659700723916929, "command_ns": 1797659700722893172, "linear_x": 0.0, "angular_z": 0.0, "applied_ns": 1797659700723907598, "reason": "command_stop", "stop_ms": 400.298268}

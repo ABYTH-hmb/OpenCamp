@@ -1,0 +1,17 @@
+6b2712f82 fix(ax-net): preserve TCP teardown for ROS 2 daemon shutdown
+6b26e834b fix(ax-net): report TCP resets independently of buffered data
+4925b5ae9 refactor(starry): delegate explicit descriptor release to FileLike
+c1b2ce1d5 test(starry): exercise queued TCP resets and concurrent final close
+995b82b3a fix(net): implement TCP SO_LINGER for StarryOS and ROS 2 daemon
+91833851b test(ax-net): simplify the TCP window update check
+ net/ax-net/src/listen_table.rs                     |  73 +++++-
+ net/ax-net/src/options.rs                          |  10 +
+ net/ax-net/src/orphan.rs                           |  76 +++++-
+ net/ax-net/src/router.rs                           |  19 +-
+ net/ax-net/src/tcp.rs                              | 145 ++++++++++-
+ os/StarryOS/kernel/src/file/mod.rs                 |  16 +-
+ os/StarryOS/kernel/src/file/net.rs                 |  15 ++
+ os/StarryOS/kernel/src/syscall/net/opt.rs          |  46 +++-
+ .../system/bugfix-tcp-so-linger/CMakeLists.txt     |  13 +
+ .../qemu/system/bugfix-tcp-so-linger/src/main.c    | 281 +++++++++++++++++++++
+ 10 files changed, 660 insertions(+), 34 deletions(-)

@@ -1,0 +1,25 @@
+#!/bin/sh
+set -e
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+cd "$here"
+
+if [ -r "$here/runtime/env.sh" ]; then
+    cd "$here/runtime"
+    . ./env.sh
+    cd "$here"
+    export PYTHONPATH="$here/vision-deps:$here:${PYTHONPATH:-}"
+fi
+
+export ROS_LOCALHOST_ONLY=1 PYTHONUNBUFFERED=1
+export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-96}"
+
+module=rock4d_follow
+case "${1:-}" in
+    tennis-vision) module=rock4d_follow.tennis_rknn ;;
+    floor-demo) module=rock4d_follow.floor_demo ;;
+esac
+if [ "$module" != rock4d_follow ]; then
+    shift
+    export LD_LIBRARY_PATH="/opt/rk3576-npu-demo${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+exec python3 -m "$module" "$@"

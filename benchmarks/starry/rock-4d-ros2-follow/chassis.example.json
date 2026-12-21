@@ -1,0 +1,12 @@
+{
+  "chassis": "FILL_IN_MODEL_AND_MOTOR_MAPPING",
+  "device": "/dev/FILL_IN_UART",
+  "ppr": 0,
+  "pwm_hz": 0,
+  "wheel_diameter_m": 0,
+  "wheel_track_m": 0,
+  "left_motor": -1,
+  "left_sign": 0,
+  "right_sign": 0,
+  "max_percent": 0
+}

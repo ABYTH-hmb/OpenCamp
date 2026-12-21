@@ -1,0 +1,8 @@
+{"event": "command", "time_ns": 1797659699673178428, "captured_ns": 1797659699671854282, "command_ns": 1797659699672874376, "linear_x": 0.08800000000000001, "angular_z": 0.24, "reason": "tracking", "stop_ms": null}
+{"event": "command", "time_ns": 1797659699773295161, "captured_ns": 1797659699771794359, "command_ns": 1797659699772947735, "linear_x": 0.08800000000000001, "angular_z": 0.24, "reason": "tracking", "stop_ms": null}
+{"event": "command", "time_ns": 1797659699873642403, "captured_ns": 1797659699871791517, "command_ns": 1797659699873140145, "linear_x": 0.08800000000000001, "angular_z": -0.24, "reason": "tracking", "stop_ms": null}
+{"event": "command", "time_ns": 1797659699973730528, "captured_ns": 1797659699971846197, "command_ns": 1797659699973359731, "linear_x": 0.08800000000000001, "angular_z": -0.24, "reason": "tracking", "stop_ms": null}
+{"event": "command", "time_ns": 1797659700073090780, "captured_ns": 1797659700071834004, "command_ns": 1797659700072772884, "linear_x": 0.0, "angular_z": 0.0, "reason": "target_lost", "stop_ms": 99.413153}
+{"event": "command", "time_ns": 1797659700223198415, "captured_ns": 1797659700221837970, "command_ns": 1797659700222887700, "linear_x": 0.1, "angular_z": 0.0, "reason": "tracking", "stop_ms": null}
+{"event": "command", "time_ns": 1797659700323122939, "captured_ns": 1797659700321767472, "command_ns": 1797659700322829781, "linear_x": 0.1, "angular_z": 0.0, "reason": "tracking", "stop_ms": null}
+{"event": "command", "time_ns": 1797659700723371132, "captured_ns": 1797659700321767472, "command_ns": 1797659700722893172, "linear_x": 0.0, "angular_z": 0.0, "reason": "camera_timeout", "stop_ms": 400.063391}

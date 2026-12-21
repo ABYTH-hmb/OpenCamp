@@ -1,0 +1,56 @@
+diff --git a/net/ax-net/src/listen_table.rs b/net/ax-net/src/listen_table.rs
+index dc140ad61b26d002f4000e6b3a51baccb0875600..5d1d08c221c6320f3ce44242c74f7d27538dd110 100644
+--- a/net/ax-net/src/listen_table.rs
++++ b/net/ax-net/src/listen_table.rs
+@@ -204,8 +204,30 @@ impl ListenTable {
+         if remove_port {
+             self.tcp.lock().remove(&listen_endpoint.port);
+         }
++        // The listener no longer owns the detached queue. A client can
++        // already be waiting for a reply before accept() takes its child.
++        // Let the executor transmit the reset before recycling that handle.
++        let mut queued_reset = false;
+         for handle in handles {
+-            SOCKET_SET.remove(handle);
++            let reset = SOCKET_SET.with_socket_mut(handle, |socket: &mut tcp::Socket| {
++                if !matches!(socket.state(), State::Established | State::CloseWait) {
++                    return false;
++                }
++                socket.abort();
++                true
++            });
++            if reset {
++                let now = smoltcp::time::Instant::from_micros_const(
++                    (ax_hal::time::monotonic_time_nanos() / 1_000) as i64,
++                );
++                crate::orphan::add_orphan(handle, now);
++                queued_reset = true;
++            } else {
++                SOCKET_SET.remove(handle);
++            }
++        }
++        if queued_reset {
++            crate::request_poll();
+         }
+     }
+ 
+diff --git a/net/ax-net/src/tcp.rs b/net/ax-net/src/tcp.rs
+index b0f40e004c00399f73a690afa83879bb478e15b2..27a87e3e90f137062f8b2d525a758afaf0e78b9b 100644
+--- a/net/ax-net/src/tcp.rs
++++ b/net/ax-net/src/tcp.rs
+@@ -894,6 +894,15 @@ impl SocketOps for TcpSocket {
+                     }
+                     Ok(())
+                 })?;
++                // A write shutdown commits the queued response and FIN. Give
++                // the executor one pass before an immediate zero-linger close
++                // can abort them. No socket lock or state guard is held here.
++                if how.has_write() {
++                    let linger = *self.linger.lock();
++                    if linger.enabled && linger.seconds == 0 {
++                        crate::flush_egress();
++                    }
++                }
+             }
+         }
+ 

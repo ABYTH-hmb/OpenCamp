@@ -1,0 +1,39 @@
+#!/bin/sh
+set -e
+cd "$(dirname "$0")"
+case "${1:-}" in
+    ""|--card|--bundle) ;;
+    *) echo 'Usage: ./run [--card|--bundle]' >&2; exit 2 ;;
+esac
+echo '=== 1. ROCK 4D / TCP SO_LINGER ==='
+uname -a
+./bin/tcp-probe
+echo '=== 2. ROS 2 Humble / daemon ==='
+if [ "${1:-}" != --bundle ]; then
+    if ! command -v ros2 >/dev/null 2>&1 && [ -r /opt/ros/humble/setup.sh ]; then
+        . /opt/ros/humble/setup.sh
+    fi
+fi
+if [ "${1:-}" != --bundle ] && command -v python3 >/dev/null 2>&1 && command -v ros2 >/dev/null 2>&1; then
+    echo 'RUNTIME=card (existing environment, check paths and versions below)'
+    if [ "${ROS_DISTRO:-humble}" != humble ]; then
+        echo 'FAIL: expected ROS 2 Humble' >&2
+        exit 1
+    fi
+    export ROS_LOCALHOST_ONLY=1
+elif [ "${1:-}" = --card ]; then
+    echo 'FAIL: card python3 or ros2 missing. Load the course Humble environment first.' >&2
+    exit 1
+else
+    echo 'RUNTIME=bundle (Ubuntu Jammy ARM64 + ROS 2 Humble, NOT original course cartridge)'
+    . ./env.sh
+fi
+echo "python3=$(command -v python3)"
+echo "ros2=$(command -v ros2)"
+if python3 -u ./verify.py --domain-id "${ROS_DOMAIN_ID:-96}" --discovery-timeout 60; then
+    echo 'PASS TCP + ROS 2 daemon (2 rounds)'
+else
+    rc=$?
+    echo "FAIL ROS 2 daemon (exit $rc)" >&2
+    exit "$rc"
+fi

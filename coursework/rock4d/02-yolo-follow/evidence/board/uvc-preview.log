@@ -1,0 +1,15 @@
+TENNIS_LIVE=/opt/rock4d-follow-cdc-test/evidence/tennis-live.fMnbOd
+TENNIS_PROBE_RC=0
+{"event": "tennis_probe", "time_ns": 1807210492764, "score": 0.8852352197343663, "box": [15.375843972967967, 302.422913999647, 92.87846238514504, 381.88992660162927]}
+TENNIS_LIVE_RC=0
+{"event": "detection", "time_ns": 1815095906683, "captured_ns": 1814839503095, "target": {"center_x": 0.34460706230782767, "width": 0.09135863068491262, "confidence": 0.910226713428791}}
+{"event": "detection", "time_ns": 1815238470404, "captured_ns": 1814999258176, "target": {"center_x": 0.34436314435192183, "width": 0.0908704125209403, "confidence": 0.9103861833483479}}
+{"event": "detection", "time_ns": 1815365605916, "captured_ns": 1815219339427, "target": {"center_x": 0.3443038386608602, "width": 0.09123573822495634, "confidence": 0.9100669877621353}}
+{"event": "detection", "time_ns": 1815491393185, "captured_ns": 1815351141645, "target": {"center_x": 0.34428324582833003, "width": 0.09100120998440547, "confidence": 0.9099070060380482}}
+{"event": "command", "time_ns": 1827805334370, "captured_ns": 1827727236543, "command_ns": 1827804883584, "linear_x": 0.08444255048960109, "angular_z": 0.3111489902079785, "reason": "tracking", "stop_ms": null}
+UVC_FIRST_FRAME 1e45:8022 1280x720 seq=1 bytes=24314 elapsed_ms=266.386 wall_ns=1814523898525
+{"event": "esp32_status", "time_ns": 1932480290554, "controller_state": 2, "rpm0": 0, "rpm1": 0, "distance_active": 0, "result": 0}
+{"event": "esp32_info", "time_ns": 1932488157221, "watchdog_ms": 400, "watchdog_trips": 3}
+FLOOR_RUN=/opt/rock4d-follow-cdc-test/evidence/tennis-floor.aAdaNJ
+FLOOR_PID=439
+COUNTDOWN_SECONDS=60

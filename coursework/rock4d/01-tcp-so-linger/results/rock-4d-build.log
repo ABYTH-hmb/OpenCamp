@@ -1,0 +1,40 @@
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.24s
+     Running `target/debug/tg-xtask starry build --preset rock-4d`
+[2026-12-14T05:44:10Z INFO  axbuild::context] Workspace root: $WORKSPACE
+[2026-12-14T05:44:10Z INFO  axbuild::context] Cargo target directory: $WORKSPACE/target
+[axbuild] starry build package=starryos target=aarch64-unknown-none-softfloat arch=aarch64 ...
+[axbuild] cargo build package=starryos target=scripts/targets/bare/aarch64-unknown-none-softfloat.json config=<default> ...
+AX_ARCH=aarch64
+AX_LOG=info
+AX_SCHEDULER_TICK_MS=10
+AX_TARGET=aarch64-unknown-none-softfloat
+AX_TASK_STACK_SIZE=262144
+CARGO_UNSTABLE_JSON_TARGET_SPEC=true
+SMP=8
+cargo build -p starryos --target scripts/targets/bare/aarch64-unknown-none-softfloat.json -Z unstable-options --target-dir $WORKSPACE/target --features ax-driver/list-pci-devices,ax-driver/realtek-rtl8125,ax-driver/rockchip-dwc-xhci,ax-driver/rockchip-dwmmc,ax-driver/rockchip-sdhci,ax-driver/rockchip-soc,rknpu -Z json-target-spec -Z build-std=core,alloc --config target.aarch64-unknown-none-softfloat.rustflags=["-Cllvm-args=--max-store-memcpy=16", "-Zstack-protector=strong", "-Crelocation-model=pic", "-Clink-args=-pie", "-Clink-args=--gc-sections", "-Clink-args=-znorelro", "-Clink-args=-znostart-stop-gc", "-Clink-args=-Tlinker.x", "-Clink-args=-u _head", "-Cdebuginfo=2", "-Cstrip=none", "-Cforce-frame-pointers=yes", "-D", "warnings"] --bin starryos --release --message-format json-render-diagnostics
+   Compiling ax-net v0.13.6 ($WORKSPACE/net/ax-net)
+   Compiling ax-runtime v0.13.5 ($WORKSPACE/os/arceos/modules/axruntime)
+   Compiling ax-api v0.8.6 ($WORKSPACE/os/arceos/api/arceos_api)
+   Compiling ax-posix-api v0.6.8 ($WORKSPACE/os/arceos/api/arceos_posix_api)
+   Compiling starry-signal v0.10.5 ($WORKSPACE/os/StarryOS/signal)
+   Compiling ax-std v0.7.5 ($WORKSPACE/os/arceos/ulib/axstd)
+   Compiling starry-kernel v0.12.1 ($WORKSPACE/os/StarryOS/kernel)
+   Compiling starryos v0.5.39 ($WORKSPACE/os/StarryOS/starryos)
+    Finished `release` profile [optimized] target(s) in 2m 48s
+warning: the following packages contain code that will be rejected by a future version of Rust: core v0.0.0 ($RUSTUP_HOME/toolchains/nightly-2026-11-13-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core), memchr v2.8.3
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+Converting ELF to BIN format...
+  elf: $WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos
+  bin: $WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos.bin
+$RUSTUP_HOME/toolchains/nightly-2026-11-13-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-objcopy --strip-all -O binary $WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos $WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos.bin
+[axbuild] cargo build package=starryos target=scripts/targets/bare/aarch64-unknown-none-softfloat.json config=<default> ... done (170.18s)
+[axbuild] AXBT map: $WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos.axbt
+[axbuild] cargo build elf=$WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos
+[axbuild] cargo build bin=$WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos.bin
+[axbuild] cargo build artifact_dir=$WORKSPACE/target/aarch64-unknown-none-softfloat/release
+[axbuild] accepted known upstream Rust #134375 future-incompatibility for core@0.0.0, memchr@2.8.3
+[axbuild] starry build package=starryos target=aarch64-unknown-none-softfloat arch=aarch64 ... done (208.19s)
+[axbuild] starry artifact elf=$WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos
+[axbuild] starry bin refresh $WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos.bin ...
+rust-objcopy --strip-all -O binary $WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos $WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos.bin
+[axbuild] starry bin refresh $WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos.bin ... done (183.14ms)

@@ -1,0 +1,43 @@
+=== 1. ROCK 4D / TCP SO_LINGER ===
+Linux ABYTH1 6.8.0-149-generic #149~22.04.1-Ubuntu SMP PREEMPT_DYNAMIC Wed Oct 28 20:58:45 UTC  x86_64 x86_64 x86_64 GNU/Linux
+TCP SO_LINGER 127.0.0.1 (negative values = -errno)
+readback=(1,3)
+readback=(0,0)
+peer_recv=0 peer_send=1
+readback=(1,0)
+peer_recv=-104 peer_send=-32
+PASS TCP SO_LINGER
+=== 2. ROS 2 Humble / daemon ===
+RUNTIME=card (existing environment, check paths and versions below)
+python3=/usr/bin/python3
+ros2=/opt/ros/humble/bin/ros2
+Python 3.10.12, ros2cli 0.18.18 at /opt/ros/humble/lib/python3.10/site-packages/ros2cli/__init__.py
+RMW=rmw_fastrtps_cpp ROS_DOMAIN_ID=96
+XML-RPC=http://127.0.0.1:11607/ros2cli/ node=/task2_linger_probe
+Probe ready: /task2_linger_probe pid=136507
+--- daemon round 1 ---
+$ ros2 daemon start
+The daemon has been started
+XML-RPC confirmed /task2_linger_probe pid=136507
+$ ros2 daemon status
+The daemon is running
+$ ros2 node list
+/task2_linger_probe
+$ ros2 daemon stop
+The daemon has been stopped
+$ ros2 daemon status
+The daemon is not running
+--- daemon round 2 ---
+$ ros2 daemon start
+The daemon has been started
+XML-RPC confirmed /task2_linger_probe pid=136507
+$ ros2 daemon status
+The daemon is running
+$ ros2 node list
+/task2_linger_probe
+$ ros2 daemon stop
+The daemon has been stopped
+$ ros2 daemon status
+The daemon is not running
+PASS: ROS 2 daemon start, node list, stop and restart
+PASS TCP + ROS 2 daemon (2 rounds)

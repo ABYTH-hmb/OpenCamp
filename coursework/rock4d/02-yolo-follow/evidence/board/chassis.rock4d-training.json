@@ -1,0 +1,12 @@
+{
+  "chassis": "ROCK 4D training car, ESP32-C3 and DRV8833, two drive motors",
+  "device": "auto",
+  "ppr": 4680,
+  "pwm_hz": 20000,
+  "wheel_diameter_m": 0.062,
+  "wheel_track_m": 0.160,
+  "left_motor": 1,
+  "left_sign": 1,
+  "right_sign": 1,
+  "max_percent": 10
+}

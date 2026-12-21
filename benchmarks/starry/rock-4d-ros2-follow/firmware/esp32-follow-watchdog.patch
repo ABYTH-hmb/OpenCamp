@@ -1,0 +1,123 @@
+diff --git a/arduino/base_control/base_control.ino b/arduino/base_control/base_control.ino
+index b14ae88..1ef5be4 100644
+--- a/arduino/base_control/base_control.ino
++++ b/arduino/base_control/base_control.ino
+@@ -43,0 +44 @@ struct PIDController;
++#define CMD_FOLLOW_INFO 0x33
+@@ -44,0 +46,2 @@ struct PIDController;
++#define FOLLOW_TIMEOUT_MS 400U
++#define FOLLOW_MAX_SPEED  40
+@@ -51,0 +55 @@ struct PIDController;
++#define RSP_FOLLOW_INFO 0x93
+@@ -59,3 +63,6 @@ struct PIDController;
+-// --- 双串口 ---
+-// Serial  = USB CDC (GPIO18/19 USB口)
+-// SerialUART0 = 硬件 UART0 (GPIO20 RX / GPIO21 TX)
++// Build the watchdog for exactly one command transport.
++#if defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT
++#define FOLLOW_USB_CDC 1
++#define FOLLOW_PORT Serial
++#else
++#define FOLLOW_USB_CDC 0
+@@ -62,0 +70,2 @@ HardwareSerial SerialUART0(0);
++#define FOLLOW_PORT SerialUART0
++#endif
+@@ -71,0 +81,4 @@ SysState sysState = UNINIT;
++bool followMoving = false;
++unsigned long lastFollowSpeed = 0;
++unsigned long lastSerialByte = 0;
++uint16_t followTimeouts = 0;
+@@ -288,2 +301,6 @@ void setup() {
+-  Serial.begin(115200);                          // USB CDC
+-  SerialUART0.begin(115200, SERIAL_8N1, 20, 21); // 硬件 UART0
++#if FOLLOW_USB_CDC
++  FOLLOW_PORT.begin(115200);
++  FOLLOW_PORT.setTxTimeoutMs(1);
++#else
++  FOLLOW_PORT.begin(115200, SERIAL_8N1, 20, 21);
++#endif
+@@ -300,3 +317,6 @@ void loop() {
+-  // 接收串口数据（双路）
+-  while (Serial.available()) {
+-    processByte((uint8_t)Serial.read());
++  if (followMoving && now - lastFollowSpeed >= FOLLOW_TIMEOUT_MS) {
++    motorCoast(0);
++    motorCoast(1);
++    followMoving = false;
++    followTimeouts++;
++    sysState = READY;
+@@ -304,2 +324,9 @@ void loop() {
+-  while (SerialUART0.available()) {
+-    processByte((uint8_t)SerialUART0.read());
++
++  // Accept motor commands only through the selected transport. Bound work
++  // per pass, so diagnostics or continuous RX cannot starve the speed lease.
++  if (now - lastSerialByte >= 25) {
++    rxState = RX_H1;
++  }
++  for (unsigned int i = 0; i < 32 && FOLLOW_PORT.available(); i++) {
++    lastSerialByte = millis();
++    processByte((uint8_t)FOLLOW_PORT.read());
+@@ -387 +414,5 @@ void processByte(uint8_t b) {
+-      rxState = (rxLen == 0) ? RX_CHK : RX_PAYLOAD;
++      if (rxLen > sizeof(rxBuf)) {
++        rxState = RX_H1;
++      } else {
++        rxState = (rxLen == 0) ? RX_CHK : RX_PAYLOAD;
++      }
+@@ -410,0 +442,6 @@ void handleCommand(uint8_t cmd, uint8_t *p, uint8_t len) {
++  // Legacy motion and tuning commands do not renew the dual-speed lease.
++  if (cmd == CMD_SET_SPEED || cmd == CMD_MOVE_DISTANCE ||
++      cmd == CMD_AUTO_TUNE || cmd == 0x31) {
++    sendNack(cmd, ERR_UNKNOWN_CMD);
++    return;
++  }
+@@ -412,0 +450,9 @@ void handleCommand(uint8_t cmd, uint8_t *p, uint8_t len) {
++    case CMD_FOLLOW_INFO: {
++      if (len != 0) { sendNack(cmd, ERR_INVALID_PARAM); return; }
++      uint8_t info[7] = { 'R', 'F', 1, FOLLOW_TIMEOUT_MS >> 8,
++                         (uint8_t)FOLLOW_TIMEOUT_MS,
++                         (uint8_t)(followTimeouts >> 8), (uint8_t)followTimeouts };
++      sendFrame(RSP_FOLLOW_INFO, info, sizeof(info));
++      break;
++    }
++
+@@ -413,0 +460,2 @@ void handleCommand(uint8_t cmd, uint8_t *p, uint8_t len) {
++      if (len != 0) { sendNack(cmd, ERR_INVALID_PARAM); return; }
++      followMoving = false;
+@@ -449,2 +497,4 @@ void handleCommand(uint8_t cmd, uint8_t *p, uint8_t len) {
+-      if (sysState < READY) { sendNack(cmd, ERR_WRONG_STATE); return; }
+-      if (len < 4)          { sendNack(cmd, ERR_INVALID_PARAM); return; }
++      if (sysState != READY && sysState != RUNNING) {
++        sendNack(cmd, ERR_WRONG_STATE); return;
++      }
++      if (len != 4) { sendNack(cmd, ERR_INVALID_PARAM); return; }
+@@ -453,5 +503,14 @@ void handleCommand(uint8_t cmd, uint8_t *p, uint8_t len) {
+-      spd1 = (int16_t)constrain((int)spd1, -100, 100);
+-      spd2 = (int16_t)constrain((int)spd2, -100, 100);
+-      setMotorSpeed(0, spd1);
+-      setMotorSpeed(1, spd2);
+-      sysState = RUNNING;
++      if (abs(spd1) > FOLLOW_MAX_SPEED || abs(spd2) > FOLLOW_MAX_SPEED) {
++        sendNack(cmd, ERR_INVALID_PARAM); return;
++      }
++      followMoving = spd1 != 0 || spd2 != 0;
++      if (followMoving) {
++        lastFollowSpeed = millis();
++        setMotorSpeed(0, spd1);
++        setMotorSpeed(1, spd2);
++        sysState = RUNNING;
++      } else {
++        motorCoast(0);
++        motorCoast(1);
++        sysState = READY;
++      }
+@@ -670,0 +730 @@ void handleCommand(uint8_t cmd, uint8_t *p, uint8_t len) {
++      followMoving = false;
+@@ -703,2 +763,4 @@ void sendFrame(uint8_t cmd, uint8_t *payload, uint8_t len) {
+-  Serial.write(buf, idx);       // USB CDC
+-  SerialUART0.write(buf, idx);  // 硬件 UART0
++  // A blocked acknowledgement must not prevent the next watchdog check.
++  if (FOLLOW_PORT.availableForWrite() >= idx) {
++    FOLLOW_PORT.write(buf, idx);
++  }

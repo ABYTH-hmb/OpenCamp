@@ -1,0 +1,1036 @@
+diff --git a/net/ax-net/src/listen_table.rs b/net/ax-net/src/listen_table.rs
+index b8d1e1d2ddb650435d2e96260f4855dc4fce37c3..dc140ad61b26d002f4000e6b3a51baccb0875600 100644
+--- a/net/ax-net/src/listen_table.rs
++++ b/net/ax-net/src/listen_table.rs
+@@ -46,6 +46,7 @@ use crate::{
+     DeferPollWake, NetError, NetResult, SOCKET_SET,
+     addr::listen_addrs_conflict,
+     consts::{LISTEN_QUEUE_SIZE, TCP_RX_BUF_LEN, TCP_TX_BUF_LEN},
++    options::Linger,
+ };
+ 
+ struct ListenTableEntryInner {
+@@ -60,6 +61,8 @@ struct ListenTableEntryInner {
+     /// Whether this listener joined via `SO_REUSEPORT`, letting several
+     /// listeners share the same endpoint.
+     reuse_port: bool,
++    /// Shared with this listener only. Children get a value snapshot on SYN.
++    linger: Arc<RawSpinLock<Linger>>,
+ }
+ 
+ /// Child TCP socket returned by accept().
+@@ -71,11 +74,17 @@ pub(crate) struct AcceptedTcp {
+     pub(crate) local_endpoint: IpEndpoint,
+     /// Remote endpoint observed for this connection.
+     pub(crate) remote_endpoint: IpEndpoint,
++    pub(crate) linger: Linger,
+ }
+ 
+ impl ListenTableEntryInner {
+     /// Creates a listener entry and clamps backlog to the global limit.
+-    pub fn new(listen_endpoint: IpListenEndpoint, backlog: usize, reuse_port: bool) -> Self {
++    pub fn new(
++        listen_endpoint: IpListenEndpoint,
++        backlog: usize,
++        reuse_port: bool,
++        linger: Arc<RawSpinLock<Linger>>,
++    ) -> Self {
+         let backlog = backlog.clamp(1, LISTEN_QUEUE_SIZE);
+         Self {
+             listen_endpoint,
+@@ -83,6 +92,7 @@ impl ListenTableEntryInner {
+             syn_queue: VecDeque::with_capacity(backlog),
+             accept_poll: Arc::new(PollSet::new()),
+             reuse_port,
++            linger,
+         }
+     }
+ 
+@@ -150,6 +160,7 @@ impl ListenTable {
+         listen_endpoint: IpListenEndpoint,
+         backlog: usize,
+         reuse_port: bool,
++        linger: Arc<RawSpinLock<Linger>>,
+     ) -> NetResult {
+         let port = listen_endpoint.port;
+         assert_ne!(port, 0);
+@@ -168,6 +179,7 @@ impl ListenTable {
+             listen_endpoint,
+             backlog,
+             reuse_port,
++            linger,
+         ));
+         Ok(())
+     }
+@@ -367,6 +379,7 @@ impl ListenTable {
+                 handle,
+                 local_endpoint: dst,
+                 remote_endpoint: src,
++                linger: *entry.linger.lock(),
+             });
+             entry.accept_poll.clone()
+         };
+@@ -411,9 +424,9 @@ mod tests {
+         let second = endpoint(Some(Ipv4Address::new(198, 51, 100, 20)), 8080);
+ 
+         assert!(table.can_listen(first));
+-        table.listen(first, 16, false).unwrap();
++        table.listen(first, 16, false, Default::default()).unwrap();
+         assert!(table.can_listen(second));
+-        table.listen(second, 16, false).unwrap();
++        table.listen(second, 16, false, Default::default()).unwrap();
+ 
+         table.unlisten(first);
+         assert!(table.can_listen(first));
+@@ -426,10 +439,15 @@ mod tests {
+         let wildcard = endpoint(None, 8081);
+         let specific = endpoint(Some(Ipv4Address::new(192, 0, 2, 10)), 8081);
+ 
+-        table.listen(wildcard, 16, false).unwrap();
++        table
++            .listen(wildcard, 16, false, Default::default())
++            .unwrap();
+ 
+         assert!(!table.can_listen(specific));
+-        assert_eq!(table.listen(specific, 16, false), Err(NetError::AddrInUse));
++        assert_eq!(
++            table.listen(specific, 16, false, Default::default()),
++            Err(NetError::AddrInUse)
++        );
+     }
+ 
+     #[test]
+@@ -438,15 +456,21 @@ mod tests {
+         let ep = endpoint(Some(Ipv4Address::new(127, 0, 0, 1)), 8082);
+ 
+         // Several SO_REUSEPORT listeners join the same endpoint.
+-        table.listen(ep, 16, true).unwrap();
+-        table.listen(ep, 16, true).unwrap();
++        table.listen(ep, 16, true, Default::default()).unwrap();
++        table.listen(ep, 16, true, Default::default()).unwrap();
+ 
+         // A plain listener cannot join a reuseport group.
+-        assert_eq!(table.listen(ep, 16, false), Err(NetError::AddrInUse));
++        assert_eq!(
++            table.listen(ep, 16, false, Default::default()),
++            Err(NetError::AddrInUse)
++        );
+ 
+         // Each close removes one group member; the port frees on the last leave.
+         table.unlisten(ep);
+-        assert_eq!(table.listen(ep, 16, false), Err(NetError::AddrInUse));
++        assert_eq!(
++            table.listen(ep, 16, false, Default::default()),
++            Err(NetError::AddrInUse)
++        );
+         table.unlisten(ep);
+         assert!(table.can_listen(ep));
+     }
+@@ -457,7 +481,10 @@ mod tests {
+         let ep = endpoint(Some(Ipv4Address::new(127, 0, 0, 1)), 8083);
+ 
+         // The first owner is plain, so even a reuseport listener still conflicts.
+-        table.listen(ep, 16, false).unwrap();
+-        assert_eq!(table.listen(ep, 16, true), Err(NetError::AddrInUse));
++        table.listen(ep, 16, false, Default::default()).unwrap();
++        assert_eq!(
++            table.listen(ep, 16, true, Default::default()),
++            Err(NetError::AddrInUse)
++        );
+     }
+ }
+diff --git a/net/ax-net/src/options.rs b/net/ax-net/src/options.rs
+index 076bb2440ba47cbc8143521f002fa3428715215a..ba932328124c7a1d514f9aa4816ed43a0d5770d4 100644
+--- a/net/ax-net/src/options.rs
++++ b/net/ax-net/src/options.rs
+@@ -249,6 +249,15 @@ pub struct Ipv4MulticastMembership {
+     pub interface: Ipv4MulticastInterface,
+ }
+ 
++/// Close policy for a TCP socket. Disabling it preserves the saved timeout.
++#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
++pub struct Linger {
++    /// Use an abortive close for zero seconds, or wait for a positive timeout.
++    pub enabled: bool,
++    /// Timeout in whole seconds.
++    pub seconds: u32,
++}
++
+ define_options! {
+     // ---- Socket level options (SO_*) ----
+     ReuseAddress(bool),
+@@ -258,6 +267,7 @@ define_options! {
+     SendBuffer(usize),
+     ReceiveBuffer(usize),
+     KeepAlive(bool),
++    Linger(Linger),
+     SendTimeout(Duration),
+     ReceiveTimeout(Duration),
+     SendBufferForce(usize),
+diff --git a/net/ax-net/src/orphan.rs b/net/ax-net/src/orphan.rs
+index edb56d373e3dc1e913683f283266ec7ac6910581..585891cae011d6119bf1fa9615c49761a9a8a834 100644
+--- a/net/ax-net/src/orphan.rs
++++ b/net/ax-net/src/orphan.rs
+@@ -12,8 +12,8 @@
+ //!   smoltcp handle into the orphan pool.
+ //! - `reap_orphans()` runs from the poll path while `SocketSet` is already
+ //!   locked.
+-//! - Closed sockets are removed immediately; TIME-WAIT and FIN states are kept
+-//!   until smoltcp finishes or the maximum linger time expires.
++//! - Pending resets, TIME-WAIT and FIN states are kept until smoltcp
++//!   finishes or the maximum linger time expires.
+ //!
+ //! # Overflow Policy
+ //!
+@@ -96,7 +96,7 @@ pub(crate) fn add_orphan(handle: SocketHandle, timestamp: Instant) {
+ ///
+ /// # Removal Conditions
+ ///
+-/// - **Closed**: immediate removal (connection fully closed)
++/// - **Closed**: remove once smoltcp has emitted any pending reset
+ /// - **TimeWait**: removed after smoltcp timeout (~10s, max 60s)
+ /// - **FinWait1/FinWait2/LastAck/Closing**: kept until smoltcp transitions to Closed (max 60s)
+ /// - **Unexpected states** (Listen/SynSent/Established): force remove after 60s
+@@ -109,14 +109,25 @@ pub(crate) fn add_orphan(handle: SocketHandle, timestamp: Instant) {
+ /// connection. Past [`ORPHAN_MAX_SOCKETS`] total entries the oldest orphans of
+ /// any state are evicted so the pool cannot exhaust the heap.
+ pub(crate) fn reap_orphans(timestamp: Instant, sockets: &mut SocketSet<'_>) {
++    reap_from(&ORPHAN_SOCKETS, timestamp, sockets);
++}
++
++fn reap_from(pool: &Mutex<Vec<OrphanSocket>>, timestamp: Instant, sockets: &mut SocketSet<'_>) {
+     let mut removed = Vec::new();
+     {
+-        let mut orphans = ORPHAN_SOCKETS.lock();
++        let mut orphans = pool.lock();
+         orphans.retain(|orphan| {
+             let socket = sockets.get_mut::<tcp::Socket>(orphan.handle);
+             let state = socket.state();
+             let reason = match state {
+-                tcp::State::Closed => Some(ReapReason::Closed),
++                // abort() enters Closed before dispatch. The endpoint is cleared
++                // only after a successful RST transmit; retry on backpressure.
++                tcp::State::Closed if socket.remote_endpoint().is_none() => {
++                    Some(ReapReason::Closed)
++                }
++                tcp::State::Closed => orphan
++                    .linger_expired(timestamp)
++                    .then_some(ReapReason::Expired),
+                 tcp::State::TimeWait => {
+                     // TIME_WAIT should expire naturally (smoltcp default: 10s)
+                     // But force cleanup after max linger to prevent leaks
+@@ -207,3 +218,58 @@ pub(crate) fn reap_orphans(timestamp: Instant, sockets: &mut SocketSet<'_>) {
+         }
+     }
+ }
++
++#[cfg(test)]
++mod tests {
++    use alloc::vec;
++
++    use smoltcp::{
++        iface::{Config, Interface, PollResult},
++        phy::{Loopback, Medium},
++        wire::{HardwareAddress, IpCidr, Ipv4Address},
++    };
++
++    use super::*;
++
++    #[test]
++    fn reset_survives_reaping_until_egress() {
++        let now = Instant::from_millis(0);
++        let address = Ipv4Address::new(127, 0, 0, 1);
++        let mut link = Loopback::new(Medium::Ip);
++        let mut iface = Interface::new(Config::new(HardwareAddress::Ip), &mut link, now);
++        iface.update_ip_addrs(|addrs| addrs.push(IpCidr::new(address.into(), 8)).unwrap());
++        let mut sockets = SocketSet::new(vec![]);
++        let mut socket = tcp::Socket::new(
++            tcp::SocketBuffer::new(vec![0; 32]),
++            tcp::SocketBuffer::new(vec![0; 32]),
++        );
++        socket
++            .connect(iface.context(), (address, 32100), 32101)
++            .unwrap();
++        socket.abort();
++        let handle = sockets.add(socket);
++        let pool = Mutex::new(vec![OrphanSocket {
++            handle,
++            orphaned_at: now,
++        }]);
++
++        // Simulate a poll cycle with no available TX token by withholding
++        // egress. The next poll must still be able to send the queued RST.
++        reap_from(&pool, now, &mut sockets);
++        assert!(sockets.iter().any(|(id, _)| id == handle));
++        iface.poll_egress(now, &mut link, &mut sockets);
++        assert!(
++            sockets
++                .get::<tcp::Socket>(handle)
++                .remote_endpoint()
++                .is_none()
++        );
++        assert_eq!(
++            iface.poll_egress(now, &mut link, &mut sockets),
++            PollResult::None
++        );
++        reap_from(&pool, now, &mut sockets);
++        assert_eq!(sockets.iter().count(), 0);
++        assert!(pool.lock().is_empty());
++    }
++}
+diff --git a/net/ax-net/src/router.rs b/net/ax-net/src/router.rs
+index 06eeb545ff25ac097bf26271dfbe46595bb808b9..d5c38ab18df576c117bfac6d3beb3baedfc49801 100644
+--- a/net/ax-net/src/router.rs
++++ b/net/ax-net/src/router.rs
+@@ -2580,15 +2580,16 @@ mod tcp_frame_tests {
+                     ));
+                     if tcp.window_len() == 0 && self.zero_update.is_none() {
+                         self.zero_update = Some((tcp.seq_number(), tcp.ack_number()));
+-                    } else if tcp.window_len() > 0 && self.reopened_at.is_none() {
+-                        if let Some(zero) = self.zero_update {
+-                            assert_eq!(
+-                                (tcp.seq_number(), tcp.ack_number()),
+-                                zero,
+-                                "immediate reopening must preserve the window-update SEQ/ACK"
+-                            );
+-                            self.reopened_at = Some(now);
+-                        }
++                    } else if tcp.window_len() > 0
++                        && self.reopened_at.is_none()
++                        && let Some(zero) = self.zero_update
++                    {
++                        assert_eq!(
++                            (tcp.seq_number(), tcp.ack_number()),
++                            zero,
++                            "immediate reopening must preserve the window-update SEQ/ACK"
++                        );
++                        self.reopened_at = Some(now);
+                     }
+                 }
+             }
+diff --git a/net/ax-net/src/tcp.rs b/net/ax-net/src/tcp.rs
+index 62e887ae2cace63986467d77cc3eba25a89c28be..b0f40e004c00399f73a690afa83879bb478e15b2 100644
+--- a/net/ax-net/src/tcp.rs
++++ b/net/ax-net/src/tcp.rs
+@@ -55,7 +55,7 @@ use crate::{
+     get_control, get_service, interface_by_id,
+     ip_tos::{EgressIpTosKey, clear_egress_ip_tos, set_egress_ip_tos},
+     options::{
+-        Configurable, GetSocketOption, SetSocketOption, TcpCongestionControl, TcpInfo,
++        Configurable, GetSocketOption, Linger, SetSocketOption, TcpCongestionControl, TcpInfo,
+         TcpInfoOptions, TcpState,
+     },
+     receive_starts_next_edge, request_poll,
+@@ -74,6 +74,21 @@ const TCP_INFO_DEFAULT_PMTU: u32 = 1500;
+ const TCP_INFO_INITIAL_RTO_MICROS: u32 = 1_000_000;
+ const TCP_INFO_DEFAULT_REORDERING: u32 = 3;
+ 
++/// Terminal receive state shared by all aliases of one TCP connection.
++#[derive(Clone, Copy, PartialEq, Eq)]
++enum PeerEnd {
++    Open,
++    Fin,
++    ResetPending,
++    ResetConsumed,
++}
++
++#[derive(Clone, Copy)]
++enum ResetAccess {
++    Inspect,
++    Consume,
++}
++
+ /// A TCP socket that provides POSIX-like APIs.
+ pub struct TcpSocket {
+     /// Public high-level socket state gate.
+@@ -93,6 +108,10 @@ pub struct TcpSocket {
+     general: GeneralOptions,
+     /// Pending Linux errno-style connection error.
+     pending_error: AtomicI32,
++    /// Acquired only under the socket-set lock on a terminal path.
++    peer_end: RawSpinLock<PeerEnd>,
++    /// The listen table reads this policy when it creates a child.
++    linger: Arc<RawSpinLock<Linger>>,
+     /// TCP_KEEPIDLE value in seconds.
+     keep_idle_secs: AtomicU32,
+     /// TCP_KEEPINTVL value in seconds.
+@@ -131,6 +150,8 @@ impl TcpSocket {
+ 
+             general: GeneralOptions::new(1, 2, 6), // SOCK_STREAM
+             pending_error: AtomicI32::new(0),
++            peer_end: RawSpinLock::new(PeerEnd::Open),
++            linger: Arc::new(RawSpinLock::new(Linger::default())),
+             keep_idle_secs: AtomicU32::new(TCP_KEEPIDLE_DEFAULT_SECS),
+             keep_interval_secs: AtomicU32::new(TCP_KEEPINTVL_DEFAULT_SECS),
+             keep_count: AtomicU32::new(TCP_KEEPCNT_DEFAULT),
+@@ -159,6 +180,7 @@ impl TcpSocket {
+         handle: SocketHandle,
+         local_endpoint: IpEndpoint,
+         remote_endpoint: IpEndpoint,
++        linger: Linger,
+     ) -> Self {
+         let result = Self {
+             state: StateLock::new(State::Connected),
+@@ -170,6 +192,8 @@ impl TcpSocket {
+ 
+             general: GeneralOptions::new(1, 2, 6), // SOCK_STREAM
+             pending_error: AtomicI32::new(0),
++            peer_end: RawSpinLock::new(PeerEnd::Open),
++            linger: Arc::new(RawSpinLock::new(linger)),
+             keep_idle_secs: AtomicU32::new(TCP_KEEPIDLE_DEFAULT_SECS),
+             keep_interval_secs: AtomicU32::new(TCP_KEEPINTVL_DEFAULT_SECS),
+             keep_count: AtomicU32::new(TCP_KEEPCNT_DEFAULT),
+@@ -334,6 +358,57 @@ impl TcpSocket {
+         events
+     }
+ 
++    /// Observe termination under the socket-set lock. A queued byte survives
++    /// a reset, so receive-buffer contents cannot identify the close reason.
++    /// Remember a FIN before LAST-ACK or TIME-WAIT loses the endpoint.
++    fn peer_end(&self, socket: &smol::Socket, access: ResetAccess) -> PeerEnd {
++        use smol::State as Tcp;
++
++        let observed = match socket.state() {
++            Tcp::CloseWait | Tcp::LastAck | Tcp::Closing | Tcp::TimeWait => PeerEnd::Fin,
++            Tcp::Closed
++                if self.state.get() == State::Connected && socket.remote_endpoint().is_none() =>
++            {
++                PeerEnd::ResetPending
++            }
++            _ => return PeerEnd::Open,
++        };
++        let mut end = self.peer_end.lock();
++        if *end == PeerEnd::Open {
++            *end = observed;
++        }
++        let current = *end;
++        if current == PeerEnd::ResetPending && matches!(access, ResetAccess::Consume) {
++            *end = PeerEnd::ResetConsumed;
++        }
++        current
++    }
++
++    /// Begin a graceful final close if positive linger is enabled. The caller
++    /// owns the timeout and may cancel the wait. Drop continues teardown.
++    pub fn start_linger(
++        &mut self,
++    ) -> Option<(core::time::Duration, impl Future<Output = ()> + '_)> {
++        let linger = *self.linger.lock();
++        if !linger.enabled || linger.seconds == 0 || self.state.get() != State::Connected {
++            return None;
++        }
++        self.with_smol_socket(|socket| socket.close());
++        request_poll();
++        let wait = async {
++            let _ = crate::poll_socket_io(self, IoEvents::OUT, false, || {
++                self.with_smol_socket(|socket| match socket.state() {
++                    smol::State::FinWait1 | smol::State::Closing | smol::State::LastAck => {
++                        Err(NetError::WouldBlock)
++                    }
++                    _ => Ok(()),
++                })
++            })
++            .await;
++        };
++        Some((core::time::Duration::from_secs(linger.seconds.into()), wait))
++    }
++
+     fn poll_stream(&self) -> IoEvents {
+         let mut events = IoEvents::empty();
+         self.with_smol_socket(|socket| {
+@@ -343,6 +418,11 @@ impl TcpSocket {
+                     && (!socket.may_recv() || socket.can_recv()),
+             );
+             events.set(IoEvents::OUT, !socket.may_send() || socket.can_send());
++            let end = self.peer_end(socket, ResetAccess::Inspect);
++            if matches!(end, PeerEnd::ResetPending | PeerEnd::ResetConsumed) {
++                events.insert(IoEvents::HUP | IoEvents::RDHUP);
++                events.set(IoEvents::ERR, end == PeerEnd::ResetPending);
++            }
+         });
+         events
+     }
+@@ -364,7 +444,13 @@ impl Configurable for TcpSocket {
+         use GetSocketOption as O;
+ 
+         if let O::Error(error) = option {
+-            **error = self.pending_error.swap(0, Ordering::AcqRel);
++            **error = self.with_smol_socket(|socket| {
++                if self.peer_end(socket, ResetAccess::Consume) == PeerEnd::ResetPending {
++                    syscalls::Errno::ECONNRESET.into_raw()
++                } else {
++                    self.pending_error.swap(0, Ordering::AcqRel)
++                }
++            });
+             return Ok(true);
+         }
+ 
+@@ -373,6 +459,7 @@ impl Configurable for TcpSocket {
+         }
+ 
+         match option {
++            O::Linger(linger) => **linger = *self.linger.lock(),
+             O::NoDelay(no_delay) => {
+                 **no_delay = self.with_smol_socket(|socket| !socket.nagle_enabled());
+             }
+@@ -429,6 +516,13 @@ impl Configurable for TcpSocket {
+         }
+ 
+         match option {
++            O::Linger(linger) => {
++                let mut current = self.linger.lock();
++                current.enabled = linger.enabled;
++                if linger.enabled {
++                    current.seconds = linger.seconds;
++                }
++            }
+             O::NoDelay(no_delay) => {
+                 self.with_smol_socket(|socket| {
+                     socket.set_nagle_enabled(!no_delay);
+@@ -555,7 +649,12 @@ impl SocketOps for TcpSocket {
+                 }
+                 let binding = get_control().local_binding_for(&bound_endpoint)?;
+                 self.with_bound_endpoint_registered(bound_endpoint, || {
+-                    LISTEN_TABLE.listen(bound_endpoint, backlog, self.general.reuse_port())
++                    LISTEN_TABLE.listen(
++                        bound_endpoint,
++                        backlog,
++                        self.general.reuse_port(),
++                        self.linger.clone(),
++                    )
+                 })?;
+                 *self.bound_endpoint.lock() = bound_endpoint;
+                 self.sync_egress_ip_tos();
+@@ -600,6 +699,7 @@ impl SocketOps for TcpSocket {
+                 accepted.handle,
+                 accepted.local_endpoint,
+                 accepted.remote_endpoint,
++                accepted.linger,
+             );
+             socket.general.set_ip_tos(self.general.ip_tos());
+             socket.sync_egress_ip_tos();
+@@ -617,6 +717,11 @@ impl SocketOps for TcpSocket {
+         }
+         request_poll();
+         let result = self.with_smol_socket(|socket| {
++            match self.peer_end(socket, ResetAccess::Consume) {
++                PeerEnd::ResetPending => return Err(NetError::ConnectionReset),
++                PeerEnd::ResetConsumed => return Err(NetError::BrokenPipe),
++                PeerEnd::Open | PeerEnd::Fin => {}
++            }
+             if !socket.is_active() {
+                 Err(NetError::NotConnected)
+             } else if !socket.can_send() {
+@@ -687,6 +792,8 @@ impl SocketOps for TcpSocket {
+                     }
+                     Ok(total)
+                 }
++            } else if self.peer_end(socket, ResetAccess::Consume) == PeerEnd::ResetPending {
++                Err(NetError::ConnectionReset)
+             } else if !socket.may_recv() {
+                 Ok(0)
+             } else {
+@@ -778,6 +885,9 @@ impl SocketOps for TcpSocket {
+                     if how.has_write() {
+                         self.with_smol_socket(|socket| {
+                             debug!("TCP socket {}: shutting down write side", self.handle);
++                            // Record a passive close even if the final ACK arrives
++                            // before the application polls or reads again.
++                            self.peer_end(socket, ResetAccess::Inspect);
+                             socket.close();
+                         });
+                         request_poll();
+@@ -813,7 +923,9 @@ impl Pollable for TcpSocket {
+             State::Listening => self.poll_listener(),
+             State::Busy => IoEvents::empty(),
+         };
+-        events.set(IoEvents::RDHUP, self.rx_closed.load(Ordering::Acquire));
++        if self.rx_closed.load(Ordering::Acquire) {
++            events.insert(IoEvents::RDHUP);
++        }
+         events
+     }
+ 
+@@ -919,8 +1031,24 @@ impl Drop for TcpSocket {
+             LISTEN_TABLE.unlisten(endpoint);
+         }
+ 
++        let linger = *self.linger.lock();
+         let should_orphan = self.with_smol_socket(|socket| {
+             let state = socket.state();
++            if linger.enabled
++                && linger.seconds == 0
++                && matches!(
++                    state,
++                    smol::State::Established
++                        | smol::State::CloseWait
++                        | smol::State::FinWait1
++                        | smol::State::FinWait2
++                        | smol::State::SynReceived
++                )
++            {
++                // abort queues a reset. The executor owns actual transmission.
++                socket.abort();
++                return true;
++            }
+             let should_orphan = matches!(
+                 state,
+                 smol::State::Established
+diff --git a/os/StarryOS/kernel/src/file/mod.rs b/os/StarryOS/kernel/src/file/mod.rs
+index a9df7c79982356e7b9862e5f61495a1af0ff789e..3ed2082265e900dc028bfb6be5234c0c18d40750 100644
+--- a/os/StarryOS/kernel/src/file/mod.rs
++++ b/os/StarryOS/kernel/src/file/mod.rs
+@@ -343,6 +343,14 @@ pub trait FileLike: Pollable + DowncastSync {
+     /// registration (`mqueue_flush_file`, ipc/mqueue.c:658).
+     fn on_close(&self, _owner: PidIdentityId) {}
+ 
++    /// Release the reference removed by an explicit close after the fd table
++    /// lock and per-descriptor cleanup. This can sleep in task context.
++    /// Shared descriptions must defer final work until the last owner.
++    /// Implicit releases (including process exit) use ordinary drop instead.
++    fn release_on_close(self: Arc<Self>) {
++        drop(self);
++    }
++
+     fn from_fd(fd: c_int) -> StarryResult<Arc<Self>>
+     where
+         Self: Sized + 'static,
+@@ -911,7 +919,7 @@ pub fn close_file_like(fd: c_int) -> StarryResult {
+     let removed = current_fd_table().write().remove(fd as usize);
+     if let Some(f) = removed {
+         debug!("close_file_like <= count: {}", Arc::strong_count(&f.inner));
+-        release_locks_on_close(f);
++        finish_close(f, FileLike::release_on_close);
+         return Ok(());
+     }
+     Err(StarryError::BadFileDescriptor)
+@@ -961,6 +969,10 @@ fn notify_close_write(fd: &FileDescriptor) {
+ /// pre-drop wake would leave the waiter to re-check, see the OFD's
+ /// `Weak` still alive, and sleep forever.
+ pub fn release_locks_on_close(fd: FileDescriptor) {
++    finish_close(fd, drop);
++}
++
++fn finish_close(fd: FileDescriptor, release: impl FnOnce(Arc<dyn FileLike>)) {
+     let key = fd.inner.inode_key();
+     let owner = current_user_task().as_thread().proc_data.identity().id();
+     // Linux `filp_flush` runs `f_op->flush` on every fd-closing path (explicit
+@@ -975,7 +987,7 @@ pub fn release_locks_on_close(fd: FileDescriptor) {
+             crate::syscall::release_flock_lock(k, &fd.inner);
+         }
+     }
+-    drop(fd);
++    release(fd.inner);
+     if let Some(k) = key {
+         crate::syscall::wake_lock_waiters(k);
+         crate::syscall::wake_flock_waiters(k);
+diff --git a/os/StarryOS/kernel/src/file/net.rs b/os/StarryOS/kernel/src/file/net.rs
+index 35bb9804924d539059254ecdc85737cfa899d6ec..d6b9367c3ba1cf2217340e25565cb40025e2262e 100644
+--- a/os/StarryOS/kernel/src/file/net.rs
++++ b/os/StarryOS/kernel/src/file/net.rs
+@@ -802,6 +802,21 @@ impl Deref for Socket {
+ }
+ 
+ impl FileLike for Socket {
++    fn release_on_close(self: Arc<Self>) {
++        // Concurrent closes transfer ownership once. An in-flight I/O
++        // reference keeps the socket alive for asynchronous teardown.
++        let Some(mut socket) = Arc::into_inner(self) else {
++            return;
++        };
++        if let SocketInner::Tcp(tcp) = &mut socket.inner
++            && let Some((timeout, wait)) = tcp.start_linger()
++        {
++            // A signal or timeout ends only the wait. Drop hands remaining
++            // FIN/ACK processing to the protocol executor.
++            let _ = block_on_user_timeout(&current_user_task(), Some(timeout), wait);
++        }
++    }
++
+     fn validate_write_access(&self) -> StarryResult {
+         Ok(())
+     }
+diff --git a/os/StarryOS/kernel/src/syscall/net/opt.rs b/os/StarryOS/kernel/src/syscall/net/opt.rs
+index 714dfe39e03ec481e4e2023b50f89072ad48bcf4..58d5525f76ff9e5483bf17186244d7f347470319 100644
+--- a/os/StarryOS/kernel/src/syscall/net/opt.rs
++++ b/os/StarryOS/kernel/src/syscall/net/opt.rs
+@@ -4,7 +4,7 @@ use core::net::Ipv4Addr;
+ use ax_net::{
+     InterfaceId, SocketOps,
+     options::{
+-        Configurable, GetSocketOption, Ipv4MulticastInterface, Ipv4MulticastMembership,
++        Configurable, GetSocketOption, Ipv4MulticastInterface, Ipv4MulticastMembership, Linger,
+         SetSocketOption, TcpCongestionControl, TcpInfo, TcpInfoOptions, TcpState,
+     },
+ };
+@@ -442,7 +442,7 @@ macro_rules! call_dispatch {
+             // smoltcp does not model path-MTU discovery, so it has no wire effect.
+             (PROTO_IP, linux_raw_sys::net::IP_MTU_DISCOVER) => IpMtuDiscover as Int<u8>,
+             // ---- Not yet implemented (add as needed) ----
+-            // (SOL_SOCKET, SO_LINGER) => ...,         // TODO: needs close() linger semantics
++            // SO_LINGER uses a variable output length and is handled separately.
+             // (SOL_SOCKET, SO_RCVLOWAT) => ...,       // TODO: needs kernel support
+             // (SOL_SOCKET, SO_SNDLOWAT) => ...,       // TODO: needs kernel support
+             // (PROTO_TCP, TCP_CORK) => ...,           // TODO: needs smoltcp support
+@@ -522,6 +522,27 @@ pub fn sys_getsockopt(
+     }
+     let socket = Socket::from_fd(fd)?;
+ 
++    if (level, optname)
++        == (
++            linux_raw_sys::net::SOL_SOCKET,
++            linux_raw_sys::net::SO_LINGER,
++        )
++    {
++        if (optlen as i32) < 0 {
++            return Err(StarryError::InvalidInput);
++        }
++        let mut linger = Linger::default();
++        socket.get_option(GetSocketOption::Linger(&mut linger))?;
++        let value = [i32::from(linger.enabled), linger.seconds as i32];
++        let bytes = bytemuck::bytes_of(&value);
++        let count = bytes.len().min(optlen as usize);
++        if count != 0 {
++            vm_write_slice(current, optval.as_ptr(), &bytes[..count])?;
++        }
++        optlen_ptr.write(current, count as socklen_t)?;
++        return Ok(0);
++    }
++
+     // SO_TYPE is normally implied by the kernel socket variant. Raw and Unix
+     // transports have multiple Linux-visible socket types, so query their
+     // per-socket options instead.
+@@ -779,6 +800,27 @@ pub fn sys_setsockopt(
+     }
+ 
+     let socket = Socket::from_fd(fd)?;
++    if (level, optname)
++        == (
++            linux_raw_sys::net::SOL_SOCKET,
++            linux_raw_sys::net::SO_LINGER,
++        )
++    {
++        // Linux struct linger consists of two native signed ints, not a
++        // Rust bool followed by a duration. Ignore trailing input bytes.
++        if (optlen as i32) < size_of::<[i32; 2]>() as i32 {
++            return Err(StarryError::InvalidInput);
++        }
++        let bytes = optval.read_slice(current, size_of::<[i32; 2]>())?;
++        let [on, seconds] = bytemuck::pod_read_unaligned::<[i32; 2]>(&bytes);
++        let linger = Linger {
++            enabled: on != 0,
++            seconds: seconds as u32,
++        };
++        socket.set_option(SetSocketOption::Linger(&linger))?;
++        return Ok(0);
++    }
++
+     if level == PROTO_TCP && optname == TCP_INFO {
+         return Err(StarryError::from(Errno::ENOPROTOOPT));
+     }
+diff --git a/test-suit/starryos/qemu/system/bugfix-tcp-so-linger/CMakeLists.txt b/test-suit/starryos/qemu/system/bugfix-tcp-so-linger/CMakeLists.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..880f5417465edb64e1553f7e668134b88cf9bc93
+--- /dev/null
++++ b/test-suit/starryos/qemu/system/bugfix-tcp-so-linger/CMakeLists.txt
+@@ -0,0 +1,13 @@
++cmake_minimum_required(VERSION 3.20)
++
++project(bugfix-tcp-so-linger C)
++
++set(CMAKE_C_STANDARD 11)
++set(CMAKE_C_STANDARD_REQUIRED ON)
++set(CMAKE_C_EXTENSIONS ON)
++
++add_executable(bugfix-tcp-so-linger src/main.c)
++target_compile_options(bugfix-tcp-so-linger PRIVATE -Wall -Wextra -Werror -pthread)
++target_link_options(bugfix-tcp-so-linger PRIVATE -pthread)
++
++install(TARGETS bugfix-tcp-so-linger RUNTIME DESTINATION usr/bin/starry-test-suit)
+diff --git a/test-suit/starryos/qemu/system/bugfix-tcp-so-linger/src/main.c b/test-suit/starryos/qemu/system/bugfix-tcp-so-linger/src/main.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..bf208c67fe3982c1957e485514287c2228b78839
+--- /dev/null
++++ b/test-suit/starryos/qemu/system/bugfix-tcp-so-linger/src/main.c
+@@ -0,0 +1,281 @@
++#define _GNU_SOURCE
++#include <arpa/inet.h>
++#include <errno.h>
++#include <poll.h>
++#include <pthread.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <sys/socket.h>
++#include <sys/syscall.h>
++#include <unistd.h>
++#include <time.h>
++
++#define CHECK(expr) do { \
++    if (!(expr)) { \
++        fprintf(stderr, "FAIL %d: %s (errno=%d)\n", __LINE__, #expr, errno); \
++        exit(1); \
++    } \
++} while (0)
++
++static void set_linger(int fd, int on, int seconds)
++{
++    struct linger value = {on, seconds};
++    CHECK(syscall(SYS_setsockopt, fd, SOL_SOCKET, SO_LINGER, &value, sizeof(value)) == 0);
++}
++
++static void verify(int fd, int on, int seconds)
++{
++    struct linger value = {-1, -1};
++    socklen_t len = sizeof(value);
++    CHECK(syscall(SYS_getsockopt, fd, SOL_SOCKET, SO_LINGER, &value, &len) == 0);
++    CHECK(len == sizeof(value) && value.l_onoff == on && value.l_linger == seconds);
++}
++
++static void options(int fd)
++{
++    set_linger(fd, 2, 3);
++    verify(fd, 1, 3);
++    struct linger value = {0, 9};
++    CHECK(syscall(SYS_setsockopt, fd, SOL_SOCKET, SO_LINGER, &value, sizeof(int)) == -1
++          && errno == EINVAL);
++    verify(fd, 1, 3);
++    socklen_t len = sizeof(int);
++    CHECK(syscall(SYS_getsockopt, fd, SOL_SOCKET, SO_LINGER, &value, &len) == 0);
++    CHECK(len == sizeof(int) && value.l_onoff == 1 && value.l_linger == 9);
++    struct {
++        struct linger value;
++        int guard;
++    } wide = {{0, 9}, 0x1234};
++    len = sizeof(wide);
++    CHECK(syscall(SYS_getsockopt, fd, SOL_SOCKET, SO_LINGER, &wide, &len) == 0);
++    CHECK(len == sizeof(struct linger) && wide.guard == 0x1234);
++    CHECK(wide.value.l_onoff == 1 && wide.value.l_linger == 3);
++    set_linger(fd, 0, 9);
++    verify(fd, 0, 3);
++    puts("PASS SO_LINGER: enabled=1 seconds=3; short set rejected, get truncated; disabled=(0,3)");
++}
++
++static void transfer(int from, int to)
++{
++    char byte;
++    CHECK(send(from, "x", 1, MSG_NOSIGNAL) == 1);
++    CHECK(recv(to, &byte, 1, 0) == 1 && byte == 'x');
++}
++
++static void close_pair(int listener, struct sockaddr_in *addr, int reset, int take_error)
++{
++    set_linger(listener, 1, 0);
++    int client = socket(AF_INET, SOCK_STREAM, 0);
++    CHECK(client >= 0);
++    verify(client, 0, 0);
++    CHECK(connect(client, (struct sockaddr *)addr, sizeof(*addr)) == 0);
++    struct pollfd pending = {.fd = listener, .events = POLLIN};
++    CHECK(poll(&pending, 1, 3000) == 1 && (pending.revents & POLLIN));
++    // A queued child must not copy an updated listener value at accept().
++    set_linger(listener, 1, 6);
++    int peer = accept(listener, NULL, NULL);
++    CHECK(peer >= 0);
++    verify(peer, 1, 0);
++    int alias = dup(peer);
++    CHECK(alias >= 0);
++    set_linger(alias, reset, 0);
++    verify(peer, reset, 0);
++    verify(listener, 1, 6);
++    CHECK(close(peer) == 0);
++    transfer(client, alias);
++    transfer(alias, client);
++    CHECK(syscall(SYS_close, alias) == 0);
++
++    struct pollfd p = {.fd = client, .events = POLLIN};
++    CHECK(poll(&p, 1, 3000) == 1);
++    CHECK(p.revents & POLLIN);
++    if (reset)
++        CHECK(p.revents & POLLERR);
++    if (take_error) {
++        int error = 0;
++        socklen_t len = sizeof(error);
++        CHECK(getsockopt(client, SOL_SOCKET, SO_ERROR, &error, &len) == 0);
++        CHECK(error == ECONNRESET);
++        CHECK(getsockopt(client, SOL_SOCKET, SO_ERROR, &error, &len) == 0 && error == 0);
++    }
++    char byte;
++    ssize_t n = recv(client, &byte, 1, 0);
++    int read_error = n < 0 ? errno : 0;
++    CHECK((reset && !take_error) ? (n == -1 && read_error == ECONNRESET) : n == 0);
++    ssize_t sent = send(client, "y", 1, MSG_NOSIGNAL);
++    int write_error = sent < 0 ? errno : 0;
++    printf("linger=(%d,0) SO_ERROR_consumed=%d recv=%zd errno=%d send=%zd errno=%d\n",
++           reset, take_error, n, read_error, sent, write_error);
++    CHECK(reset ? (sent == -1 && write_error == EPIPE) : sent == 1);
++    CHECK(close(client) == 0);
++}
++
++static int socket_error(int fd)
++{
++    int error = -1;
++    socklen_t len = sizeof(error);
++    CHECK(syscall(SYS_getsockopt, fd, SOL_SOCKET, SO_ERROR, &error, &len) == 0);
++    CHECK(len == sizeof(error));
++    return error;
++}
++
++enum reset_reader { RECV_FIRST, ERROR_FIRST, SEND_FIRST };
++
++static void queued_reset(int listener, struct sockaddr_in *addr, enum reset_reader first)
++{
++    set_linger(listener, 1, 0);
++    int client = socket(AF_INET, SOCK_STREAM, 0);
++    CHECK(client >= 0);
++    CHECK(connect(client, (struct sockaddr *)addr, sizeof(*addr)) == 0);
++    int peer = accept(listener, NULL, NULL);
++    CHECK(peer >= 0);
++    char byte;
++    CHECK(send(peer, "q", 1, MSG_NOSIGNAL) == 1);
++    // Prove that the byte has arrived but leave it queued across the RST.
++    CHECK(recv(client, &byte, 1, MSG_PEEK) == 1 && byte == 'q');
++    CHECK(syscall(SYS_close, peer) == 0);
++
++    // Wait for termination, not POLLIN, which is already true.
++    struct pollfd p = {.fd = client, .events = POLLRDHUP};
++    CHECK(poll(&p, 1, 3000) == 1);
++    CHECK((p.revents & (POLLERR | POLLHUP)) == (POLLERR | POLLHUP));
++    if (first == ERROR_FIRST)
++        CHECK(socket_error(client) == ECONNRESET);
++    if (first == SEND_FIRST)
++        CHECK(send(client, "s", 1, MSG_NOSIGNAL) == -1 && errno == ECONNRESET);
++    CHECK(recv(client, &byte, 1, 0) == 1 && byte == 'q');
++    if (first == RECV_FIRST)
++        CHECK(recv(client, &byte, 1, 0) == -1 && errno == ECONNRESET);
++    CHECK(poll(&p, 1, 0) == 1 && (p.revents & POLLHUP) && !(p.revents & POLLERR));
++    CHECK(socket_error(client) == 0);
++    CHECK(recv(client, &byte, 1, 0) == 0);
++    CHECK(send(client, "s", 1, MSG_NOSIGNAL) == -1 && errno == EPIPE);
++    CHECK(close(client) == 0);
++    printf("PASS queued byte + RST: consumed once by %s\n",
++           first == RECV_FIRST ? "recv" : first == ERROR_FIRST ? "SO_ERROR" : "send");
++}
++
++static long long now_ms(void)
++{
++    struct timespec t;
++    CHECK(clock_gettime(CLOCK_MONOTONIC, &t) == 0);
++    return t.tv_sec * 1000LL + t.tv_nsec / 1000000;
++}
++
++struct closer {
++    int fd;
++    pthread_barrier_t *gate;
++    long long elapsed;
++};
++
++static void *close_alias(void *arg)
++{
++    struct closer *c = arg;
++    int status = pthread_barrier_wait(c->gate);
++    CHECK(status == 0 || status == PTHREAD_BARRIER_SERIAL_THREAD);
++    long long start = now_ms();
++    CHECK(syscall(SYS_close, c->fd) == 0);
++    c->elapsed = now_ms() - start;
++    return NULL;
++}
++
++// Both tasks start with a valid descriptor. Only the final reference waits.
++static long long close_both(int fd)
++{
++    pthread_barrier_t gate;
++    CHECK(pthread_barrier_init(&gate, NULL, 2) == 0);
++    struct closer a = {.fd = fd, .gate = &gate};
++    struct closer b = {.fd = dup(fd), .gate = &gate};
++    CHECK(b.fd >= 0);
++    pthread_t task;
++    CHECK(pthread_create(&task, NULL, close_alias, &b) == 0);
++    close_alias(&a);
++    CHECK(pthread_join(task, NULL) == 0);
++    CHECK(pthread_barrier_destroy(&gate) == 0);
++    printf("concurrent close_ms=%lld,%lld\n", a.elapsed, b.elapsed);
++    CHECK((a.elapsed >= 900) != (b.elapsed >= 900));
++    return a.elapsed > b.elapsed ? a.elapsed : b.elapsed;
++}
++
++static void positive_linger(int listener, struct sockaddr_in *addr, int backpressure)
++{
++    set_linger(listener, 1, 1);
++    int client = socket(AF_INET, SOCK_STREAM, 0);
++    CHECK(client >= 0);
++    CHECK(connect(client, (struct sockaddr *)addr, sizeof(*addr)) == 0);
++    int peer = accept(listener, NULL, NULL);
++    CHECK(peer >= 0);
++    verify(peer, 1, 1);
++    transfer(peer, client);
++    static char data[32768];
++    size_t queued = 0;
++    if (backpressure) {
++        // Wait for both the send queue and the peer window to fill.
++        struct pollfd out = {.fd = peer, .events = POLLOUT};
++        for (;;) {
++            ssize_t n = send(peer, data, sizeof(data), MSG_NOSIGNAL | MSG_DONTWAIT);
++            if (n > 0) {
++                queued += (size_t)n;
++                CHECK(queued < 32 * 1024 * 1024);
++                continue;
++            }
++            CHECK(n == -1 && errno == EAGAIN);
++            int ready = poll(&out, 1, 150);
++            CHECK(ready >= 0);
++            if (!ready)
++                break;
++        }
++        CHECK(queued > 0);
++    }
++    long long elapsed;
++    if (backpressure) {
++        elapsed = close_both(peer);
++    } else {
++        long long start = now_ms();
++        CHECK(syscall(SYS_close, peer) == 0);
++        elapsed = now_ms() - start;
++    }
++    printf("linger=(1,1) queued=%zu close_ms=%lld\n", queued, elapsed);
++    CHECK(backpressure ? (elapsed >= 900 && elapsed < 4000) : elapsed < 900);
++    // Expiry ends the wait, not the transfer. Reopening the window must
++    // deliver every byte and an orderly EOF.
++    size_t received = 0;
++    for (;;) {
++        struct pollfd in = {.fd = client, .events = POLLIN};
++        CHECK(poll(&in, 1, 5000) == 1);
++        ssize_t n = recv(client, data, sizeof(data), 0);
++        CHECK(n >= 0);
++        if (!n)
++            break;
++        received += (size_t)n;
++    }
++    CHECK(received == queued);
++    CHECK(close(client) == 0);
++}
++
++int main(void)
++{
++    int listener = socket(AF_INET, SOCK_STREAM, 0);
++    CHECK(listener >= 0);
++    setbuf(stdout, NULL);
++    options(listener);
++    struct sockaddr_in addr = {
++        .sin_family = AF_INET,
++        .sin_addr.s_addr = htonl(INADDR_LOOPBACK),
++    };
++    socklen_t len = sizeof(addr);
++    CHECK(bind(listener, (struct sockaddr *)&addr, len) == 0);
++    CHECK(getsockname(listener, (struct sockaddr *)&addr, &len) == 0);
++    CHECK(listen(listener, 1) == 0);
++    close_pair(listener, &addr, 0, 0);
++    close_pair(listener, &addr, 1, 0);
++    close_pair(listener, &addr, 1, 1);
++    positive_linger(listener, &addr, 0);
++    positive_linger(listener, &addr, 1);
++    queued_reset(listener, &addr, RECV_FIRST);
++    queued_reset(listener, &addr, ERROR_FIRST);
++    queued_reset(listener, &addr, SEND_FIRST);
++    CHECK(close(listener) == 0);
++    puts("PASS TCP SO_LINGER");
++    return 0;
++}

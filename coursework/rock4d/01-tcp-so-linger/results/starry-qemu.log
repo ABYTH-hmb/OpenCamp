@@ -1,0 +1,163 @@
+225162 块
+    Blocking waiting for file lock on build directory
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 43.90s
+     Running `target/debug/tg-xtask starry qemu --arch aarch64 -c test-suit/starryos/qemu/build-aarch64-unknown-none-softfloat.toml --qemu-config $TEST_TOOLS/ros2-linger-build/flush/ram.toml`
+[2026-12-14T05:29:05Z INFO  axbuild::context] Workspace root: $WORKSPACE
+[2026-12-14T05:29:05Z INFO  axbuild::context] Cargo target directory: $WORKSPACE/target
+[2026-12-14T05:29:06Z INFO  ostool::run::qemu] Using QEMU config file: $TEST_TOOLS/ros2-linger-build/flush/ram.toml
+[axbuild] starry build package=starryos target=aarch64-unknown-none-softfloat arch=aarch64 ...
+[axbuild] cargo build package=starryos target=scripts/targets/bare/aarch64-unknown-none-softfloat.json config=$WORKSPACE/test-suit/starryos/qemu/build-aarch64-unknown-none-softfloat.toml ...
+AX_ARCH=aarch64
+AX_LOG=warn
+AX_SCHEDULER_TICK_MS=10
+AX_TARGET=aarch64-unknown-none-softfloat
+AX_TASK_STACK_SIZE=262144
+CARGO_UNSTABLE_JSON_TARGET_SPEC=true
+SMP=4
+cargo build -p starryos --target scripts/targets/bare/aarch64-unknown-none-softfloat.json -Z unstable-options --target-dir $WORKSPACE/target --features ax-driver/nvme,ax-driver/serial,ax-driver/virtio-blk,ax-driver/virtio-gpu,ax-driver/virtio-input,ax-driver/virtio-net,ax-driver/virtio-socket,ax-driver/xhci-pci,ax-runtime/display,ax-runtime/rtc,ax-runtime/tls,rga,starry-kernel/fat -Z json-target-spec -Z build-std=core,alloc --config target.aarch64-unknown-none-softfloat.rustflags=["-Cllvm-args=--max-store-memcpy=16", "-Zstack-protector=strong", "-Crelocation-model=pic", "-Clink-args=-pie", "-Clink-args=--gc-sections", "-Clink-args=-znorelro", "-Clink-args=-znostart-stop-gc", "-Clink-args=-Tlinker.x", "-Clink-args=-u _head", "-Cdebuginfo=2", "-Cstrip=none", "-Cforce-frame-pointers=yes", "-D", "warnings"] --bin starryos --release --message-format json-render-diagnostics
+   Compiling ax-net v0.13.6 ($WORKSPACE/net/ax-net)
+   Compiling ax-runtime v0.13.5 ($WORKSPACE/os/arceos/modules/axruntime)
+   Compiling ax-api v0.8.6 ($WORKSPACE/os/arceos/api/arceos_api)
+   Compiling ax-posix-api v0.6.8 ($WORKSPACE/os/arceos/api/arceos_posix_api)
+   Compiling starry-signal v0.10.5 ($WORKSPACE/os/StarryOS/signal)
+   Compiling ax-std v0.7.5 ($WORKSPACE/os/arceos/ulib/axstd)
+   Compiling starry-kernel v0.12.1 ($WORKSPACE/os/StarryOS/kernel)
+   Compiling starryos v0.5.39 ($WORKSPACE/os/StarryOS/starryos)
+    Finished `release` profile [optimized] target(s) in 4m 06s
+warning: the following packages contain code that will be rejected by a future version of Rust: core v0.0.0 ($RUSTUP_HOME/toolchains/nightly-2026-11-13-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core), memchr v2.8.3
+note: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+Converting ELF to BIN format...
+  elf: $WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos
+  bin: $WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos.bin
+$RUSTUP_HOME/toolchains/nightly-2026-11-13-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-objcopy --strip-all -O binary $WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos $WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos.bin
+[axbuild] cargo build package=starryos target=scripts/targets/bare/aarch64-unknown-none-softfloat.json config=$WORKSPACE/test-suit/starryos/qemu/build-aarch64-unknown-none-softfloat.toml ... done (249.28s)
+[axbuild] AXBT map: $WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos.axbt
+[axbuild] cargo build elf=$WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos
+[axbuild] cargo build bin=$WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos.bin
+[axbuild] cargo build artifact_dir=$WORKSPACE/target/aarch64-unknown-none-softfloat/release
+[axbuild] accepted known upstream Rust #134375 future-incompatibility for core@0.0.0, memchr@2.8.3
+[axbuild] starry build package=starryos target=aarch64-unknown-none-softfloat arch=aarch64 ... done (287.45s)
+[axbuild] starry artifact elf=$WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos
+[axbuild] starry bin refresh $WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos.bin ...
+rust-objcopy --strip-all -O binary $WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos $WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos.bin
+[axbuild] starry bin refresh $WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos.bin ... done (323.63ms)
+host initramfs: $TEST_TOOLS/ros2-linger-build/flush/linger.symbols_kernel.axbt.cpio
+host initramfs: $TEST_TOOLS/ros2-linger-build/flush/linger.symbols_kernel.axks.cpio
+[axbuild] qemu run package=starryos target=scripts/targets/bare/aarch64-unknown-none-softfloat.json ...
+qemu-system-aarch64 -nographic -machine virt -m 1536M -cpu cortex-a72 -smp 1 -icount shift=0,align=off,sleep=off -nic none -kernel $WORKSPACE/target/aarch64-unknown-none-softfloat/release/starryos.bin -initrd $TEST_TOOLS/ros2-linger-build/flush/linger.cpio
+VM Load @PA:0x40200000
+VM Load Offset: 0xc0200000
+Memory Map:
+  Free   0x00000040000000 - 0x00000040200000 (2 MiB)
+  KImg   0x00000040200000 - 0x00000040e64000 (12.39 MiB)
+  Free   0x00000040e64000 - 0x00000048000000 (113.61 MiB)
+  Rsv    0x00000048000000 - 0x0000004fdc2000 (125.76 MiB)
+  Free   0x0000004fdc2000 - 0x000000a0000000 (1.25 GiB)
+Initialize RAM allocator: 0x40e64000..0x48000000
+Reserving CPU-local areas
+CPU-local area stride: 0x4c000 bytes
+Total CPU-local allocation: 0x4c000 bytes (1 CPUs)
+Flushed RAM used range to memory map: 0x40e64000..0x40f64000, current: 0x40f64000
+Flushed RAM used range to memory map: 0x40f64000..0x40fb0000, current: 0x40fb0000
+CPU-local areas allocated at 0x40f64000 - 0x40fb0000
+EL: 1
+Mapping early memory regions...
+Ram                 : [0xffff000040000000, 0xffff0000a0000000) -> [0x0000000040000000, 0x00000000a0000000) (1.5 GiB)
+KImage              : [0xffffffff80000000, 0xffffffff80e00000) -> [0x0000000040200000, 0x0000000041000000) (14 MiB)
+PerCpu              : [0xffffff0040f64000, 0xffffff0040fb0000) -> [0x0000000040f64000, 0x0000000040fb0000) (304 KiB)
+Debug serial        : [0xffff000009000000, 0xffff000009001000) -> [0x0000000009000000, 0x0000000009001000) (4 KiB)
+Boot page table at physical address: PA:0x40fb0000
+Setting up table registers...
+MMU Entry point at physical address: 0x40820260
+Trap vector at 0xffffffff80924000
+Memory Map:
+  MMIO   0x00000009000000 - 0x00000009001000 (4 KiB)
+  Free   0x00000040000000 - 0x00000040200000 (2 MiB)
+  KImg   0x00000040200000 - 0x00000040e64000 (12.39 MiB)
+  Rsv    0x00000040e64000 - 0x00000040f64000 (1 MiB)
+  PerCPU 0x00000040f64000 - 0x00000040fb0000 (304 KiB)
+  Boot   0x00000040fb0000 - 0x00000040fba000 (40 KiB)
+  Free   0x00000040fba000 - 0x00000048000000 (112.27 MiB)
+  Rsv    0x00000048000000 - 0x0000004fdc2000 (125.76 MiB)
+  Free   0x0000004fdc2000 - 0x000000a0000000 (1.25 GiB)
+Jumping to main entry point at 0xffffffff805f76c8 with SP 0xffffff0040fb0000
+
+       d8888                            .d88888b.   .d8888b.
+      d88888                           d88P" "Y88b d88P  Y88b
+     d88P888                           888     888 Y88b.
+    d88P 888 888d888  .d8888b  .d88b.  888     888  "Y888b.
+   d88P  888 888P"   d88P"    d8P  Y8b 888     888     "Y88b.
+  d88P   888 888     888      88888888 888     888       "888
+ d8888888888 888     Y88b.    Y8b.     Y88b. .d88P Y88b  d88P
+d88P     888 888      "Y8888P  "Y8888   "Y88888P"   "Y8888P"
+
+arch = aarch64
+platform = linux,dummy-virt
+target = aarch64-unknown-none-softfloat
+build_mode = 
+log_level = warn
+backtrace = true
+smp = 1
+
+Boot at 2026-12-14 05:33:55.001842336 UTC
+
+[37m[  2.827817 0:4294967296 [37max_gpu:128] [33mNo GPU device found[m[m
+[37m[  2.828300 0:4294967296 [37max_net:432] [33m  No network device found![m[m
+[37m[  2.829805 0:4294967296 [37max_net:726] [33m  No vsock device found![m[m
+Initialized 13 tracepoints
+kmod subsystem initialized
+TEST_BEGIN
+One connected client waiting for accept, server closes listening socket
+client poll=1 revents=19 recv=-1 errno=104
+PROBE_RESULT=0
+linger=(0,0) SHUT_WR then close: bytes=21/21 terminal errno=0
+linger=(1,0) SHUT_WR then close: bytes=21/21 terminal errno=0
+linger=(1,0) SHUT_WR then close: bytes=21/21 terminal errno=0
+linger=(1,0) SHUT_WR then close: bytes=21/21 terminal errno=0
+linger=(1,0) SHUT_WR then close: bytes=21/21 terminal errno=0
+REPLY_RESULT=0
+=== 1. ROCK 4D / TCP SO_LINGER ===
+Linux starry 10.0.0 10.0.0 aarch64 GNU/Linux
+TCP SO_LINGER 127.0.0.1 (negative values = -errno)
+readback=(1,3)
+readback=(0,0)
+peer_recv=0 peer_send=1
+readback=(1,0)
+peer_recv=-104 peer_send=-32
+PASS TCP SO_LINGER
+=== 2. ROS 2 Humble / daemon ===
+RUNTIME=bundle (Ubuntu Jammy ARM64 + ROS 2 Humble, NOT original course cartridge)
+python3=/opt/ros2-linger/bin/python3
+ros2=/opt/ros2-linger/bin/ros2
+Python 3.10.12, ros2cli 0.18.21 at /opt/ros2-linger/ros/lib/python3.10/site-packages/ros2cli/__init__.py
+RMW=rmw_cyclonedds_cpp ROS_DOMAIN_ID=96
+XML-RPC=http://127.0.0.1:11607/ros2cli/ node=/task2_linger_probe
+Probe ready: /task2_linger_probe pid=12
+--- daemon round 1 ---
+$ ros2 daemon start
+The daemon has been started
+XML-RPC confirmed /task2_linger_probe pid=12
+$ ros2 daemon status
+The daemon is running
+$ ros2 node list
+/task2_linger_probe
+$ ros2 daemon stop
+The daemon has been stopped
+$ ros2 daemon status
+The daemon is not running
+--- daemon round 2 ---
+$ ros2 daemon start
+The daemon has been started
+XML-RPC confirmed /task2_linger_probe pid=12
+$ ros2 daemon status
+The daemon is running
+$ ros2 node list
+/task2_linger_probe
+$ ros2 daemon stop
+The daemon has been stopped
+$ ros2 daemon status
+The daemon is not running
+PASS: ROS 2 daemon start, node list, stop and restart
+PASS TCP + ROS 2 daemon (2 rounds)
+TEST_EXIT=0
+[axbuild] qemu run package=starryos target=scripts/targets/bare/aarch64-unknown-none-softfloat.json ... done (321.52s)
